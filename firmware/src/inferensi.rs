@@ -2,6 +2,7 @@
 //! Terisolasi penuh dari modul jaringan agar kesetaraan keluaran terhadap Python
 //! dapat diverifikasi secara luring tanpa menyalakan Wi-Fi (Gambar 7.1).
 
+#[cfg(not(feature = "espidf"))]
 use std::time::Instant;
 
 use crate::model::{
@@ -130,6 +131,13 @@ pub fn jalankan_uji_acuan(ambang_p_ppm: f32, ambang_e_ppm: f32) -> (RingkasanUji
     )
 }
 
+/// Pembaca waktu presisi mikrodetik: `esp_timer_get_time()` pada ESP32-S3, `Instant` pada host.
+#[cfg(feature = "espidf")]
+#[inline]
+fn sekarang_us() -> u64 {
+    unsafe { esp_idf_svc::sys::esp_timer_get_time() as u64 }
+}
+
 /// Mengukur sebaran waktu inferensi selama >= 1000 pengulangan (median, p95, maksimum dalam mikrodetik).
 /// Melakukan pemanasan cache (warm cache) 10 kali sebelum pengukuran utama.
 pub fn ukur_latensi_inferensi(pengulangan: usize) -> (u64, u64, u64, Vec<u64>) {
@@ -145,10 +153,22 @@ pub fn ukur_latensi_inferensi(pengulangan: usize) -> (u64, u64, u64, Vec<u64>) {
     }
 
     for _ in 0..n {
-        let t0 = Instant::now();
-        let y = std::hint::black_box(inferensi(std::hint::black_box(masukan)));
-        let dt = t0.elapsed().as_micros() as u64;
-        sink += y[0];
+        #[cfg(feature = "espidf")]
+        let dt = {
+            let t0 = sekarang_us();
+            let y = std::hint::black_box(inferensi(std::hint::black_box(masukan)));
+            let t1 = sekarang_us();
+            sink += y[0];
+            t1.saturating_sub(t0)
+        };
+        #[cfg(not(feature = "espidf"))]
+        let dt = {
+            let t0 = Instant::now();
+            let y = std::hint::black_box(inferensi(std::hint::black_box(masukan)));
+            let elapsed = t0.elapsed().as_micros() as u64;
+            sink += y[0];
+            elapsed
+        };
         durasi_us.push(dt);
     }
     let _ = sink;

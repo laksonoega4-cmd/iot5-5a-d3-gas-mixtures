@@ -16,9 +16,9 @@
 | `T-MOD-01` | Garis dasar Ridge dilatih & dibandingkan terhadap TinyMLP (kedua kampanye) | `hasil/skor_per_lipatan.csv`, `hasil/ringkasan_evaluasi_P3.json` | **LULUS** |
 | `T-MOD-02` | Metrik per lipatan tersimpan lengkap, bukan hanya rata-rata | `hasil/skor_per_lipatan.csv` | **LULUS** |
 | `T-MOD-03` | Ukuran bobot (`3.688 B`) & penyangga kerja (`576 B`) di bawah anggaran (`16 KB / 4 KB`) | `tools/ekspor_bobot.py`, `hasil/model_rs.sha256` | **LULUS** |
-| `T-INF-01` | 100 vektor acuan: selisih keluaran Rust terhadap Python di bawah ambang (`5,0 / 0,5 ppm`) | `hasil/uji_acuan_rust_host.csv` (`cargo test` LULUS di host); `hasil/uji_acuan_papan.csv` belum di papan fisik | **BELUM** (LULUS di host Rust; papan fisik `[PERLU VERIFIKASI]`) |
+| `T-INF-01` | 100 vektor acuan di papan fisik ESP32-S3: selisih terhadap Python `f32` (`1,4392 / 0,2738 ppm`) di bawah ambang (`5,0 / 0,5 ppm`) | `hasil/uji_acuan_papan.csv`, `hasil/firmware_esp32s3.sha256` | **LULUS** |
 | `T-INF-02` | Kasus batas disertakan (target min/maks, norma fitur ekstrem) | `hasil/vektor_acuan.csv`, `firmware/src/vektor_acuan.rs` | **LULUS** |
-| `T-INF-03` | Waktu inferensi dari $\ge 1000$ pengulangan: median, p95, maksimum | `hasil/waktu_inferensi_host.csv` (host); `hasil/waktu_inferensi.csv` (papan fisik) | **BELUM** (LULUS di host Rust; papan fisik `[PERLU VERIFIKASI]`) |
+| `T-INF-03` | Waktu inferensi di papan fisik ESP32-S3 (1000 pengulangan, 240 MHz, *warm cache*): median `244 us`, p95 `250 us`, maks `258 us` | `hasil/waktu_inferensi.csv`, `hasil/log_serial_papan.log` | **LULUS** |
 | `T-MQTT-01` | Muatan terbit lolos validasi skema platform 5C tanpa penolakan | `tools/penerbit_tiruan.py --dry-run`, `kontrak/skema_muatan_v1.0.json`; menunggu `penghitung_penerimaan.csv` 5C | **BELUM** (`[PERLU VERIFIKASI]` sesi integrasi 5C) |
 | `T-MQTT-02` | Pembatasan laju ditegakkan di sisi perangkat (`PembatasLaju`) | `firmware/src/telemetri.rs` (`cargo test` LULUS); menunggu rekaman di papan fisik | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
 | `T-MQTT-03` | Pesan wasiat (LWT) terbit saat sambungan terputus paksa | `firmware/src/jaringan.rs`, `tools/penerbit_tiruan.py`; menunggu rekaman broker 5C | **BELUM** (`[PERLU VERIFIKASI]` sesi integrasi 5C) |
@@ -31,5 +31,5 @@
 | `T-OTA-05` | Gagal *boot* -> *watchdog* memulihkan slot lama (`ROLLED_BACK`) | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan (`-failtest`) | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
 | `T-OTA-06` | Penurunan versi ditolak di `OFFERED` (`versi_turun`) | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
 | `T-OTA-07` | Potongan ganda & tidak berurutan (penulisan idempoten): hash akhir cocok | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
-| `T-RPL-01` | Mode `replay` berjalan penuh atas cuplikan berlabel | `firmware/src/main.rs` (`replay_contoh` teruji host); menunggu `hasil/replay_hasil.csv` papan | **BELUM** (`[PERLU VERIFIKASI]` di papan fisik) |
+| `T-RPL-01` | Mode `replay` berjalan penuh di papan fisik ESP32-S3 atas 100 cuplikan berlabel D3 (`mode=replay`, `synthetic=false`) | `hasil/replay_hasil.csv`, `hasil/log_serial_papan.log` | **LULUS** |
 | `T-LIV-01` | Mode `live` membaca sensor; garis dasar & hanyutan terekam | `firmware/src/akuisisi.rs` (`PerekamGarisDasar` + `driver_ads1115`); menunggu `hasil/live_rekaman.csv` | **BELUM** (`[PERLU VERIFIKASI]` di perangkat keras) |

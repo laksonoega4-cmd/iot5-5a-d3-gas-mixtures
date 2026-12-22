@@ -88,16 +88,15 @@
 
 | No | Milestone / Butir | Status | Rencana Penyelesaian |
 |---|---|---|---|
-| 1 | Eksekusi & pengukuran langsung pada papan fisik ESP32-S3 (`uji_acuan_papan.csv`, `waktu_inferensi.csv`, `replay_hasil.csv`) | **TERBUKA** | Kompilasi `cargo esp-build`, *flash* dengan `partisi.csv`, dan rekam keluaran serial saat papan fisik tersedia |
-| 2 | Akuisisi larik sensor gas fisik (*mode live*: `live_rekaman.csv`, `dok/skema_pengkondisian.pdf`, pengisian lembar data di `dok/catatan_kalibrasi.md`) | **TERBUKA** | Hubungkan larik sensor + ADS1115 I2C, catat waktu pemanasan, garis dasar tanpa paparan, dan hanyutan |
-| 3 | Penandatanganan kontrak M2 & uji integrasi lintas kelas (`I1`–`I6`, `T-MQTT-01..06`, `T-OTA-01..07` fisik) bersama Adrianta & M Farel (5C) | **TERBUKA** | Laksanakan sesi integrasi M2/M5/M6 menggunakan `kontrak/*.md`, `kontrak/skema_muatan_v1.0.json`, dan `tools/penerbit_tiruan.py` |
-| 4 | Render grafik PDF `gnuplot` dan kompilasi `dok/laporan.pdf` | **TERBUKA** | Jalankan `.\tools\kompilasi_laporan.ps1` setelah memasang `gnuplot` dan MiKTeX/TeX Live |
+| 1 | Akuisisi larik sensor gas fisik (*mode live*: `live_rekaman.csv`, `dok/skema_pengkondisian.pdf`, lengkapi lembar data di `dok/catatan_kalibrasi.md`) | **TERBUKA** | Hubungkan larik sensor + ADS1115 I2C ke ESP32-S3, catat waktu pemanasan, garis dasar tanpa paparan, dan hanyutan |
+| 2 | Penandatanganan kontrak M2 & uji integrasi lintas kelas (`I1`–`I6`, `T-MQTT-01..06`, `T-OTA-01..07` melalui broker nyata) bersama Adrianta & M Farel (5C) | **TERBUKA** | Masukkan kredensial Wi-Fi & broker 5C via variabel lingkungan build, jalankan uji `I1`–`I6` dan tanda tangani berita acara |
+| 3 | Render grafik PDF `gnuplot` dan kompilasi `dok/laporan.pdf` | **TERBUKA** | Jalankan `powershell -ExecutionPolicy Bypass -File .\tools\kompilasi_laporan.ps1` setelah memasang `gnuplot` dan MiKTeX/TeX Live |
 
 ---
 
 ## 6. Daftar Pernyataan Bertanda `[PERLU VERIFIKASI]` (Butir Wajib 6)
 
-1. **Pengukuran perangkat keras `Papan ESP32-S3 int8` (`uji_acuan_papan.csv`, `waktu_inferensi.csv`, `replay_hasil.csv`, `live_rekaman.csv`):** belum ada papan fisik ESP32-S3 dan larik sensor yang terhubung pada komputer penyusunan saat ini.
+1. **Akuisisi larik sensor fisik (*mode live* — `hasil/live_rekaman.csv`):** modul ADS1115 dan larik sensor gas fisik belum terhubung ke papan ESP32-S3 (pengujian inferensi 100 vektor acuan `uji_acuan_papan.csv`, 1000× latensi `waktu_inferensi.csv`, dan mode `replay` `replay_hasil.csv` **sudah terverifikasi di papan fisik ESP32-S3 rev v0.2 16 MB 240 MHz**).
 2. **Integrasi broker & server OTA Kelas 5C (`I1`–`I6`):** menunggu broker bersama dan sesi verifikasi bersama pasangan Kelas 5C (Adrianta Fajar Surapramana & M Farel Alberto Firest).
 3. **Keluaran visual grafik `dok/gnuplot/*.gp` dan PDF `dok/laporan.pdf`:** `gnuplot` dan `pdflatex` belum terpasang di mesin penyusunan saat ini.
 

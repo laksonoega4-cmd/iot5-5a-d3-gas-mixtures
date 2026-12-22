@@ -2,7 +2,10 @@
 name = "iot5_firmware"
 version = "0.1.0"
 edition = "2021"
-description = "Firmware Embedded Rust (Jalur B: std di atas ESP-IDF) — Kelas 5A Tugas P3/D3 (ESP32-S3)"
+description = "Firmware Embedded Rust (Jalur B: std di atas ESP-IDF) — Kelas 5A Tugas P3/D3 (ESP32-S3 16MB)"
+
+[profile.release]
+opt-level = "s"
 
 [features]
 default = []
@@ -10,7 +13,9 @@ default = []
 espidf = ["dep:esp-idf-svc"]
 
 [dependencies]
-# Dependensi ESP-IDF hanya aktif pada target ESP32-S3 fisik (Jalur B).
-# Pada host (cargo test / cargo run), seluruh logika akuisisi, inferensi, telemetri,
-# dan mesin keadaan 10-status OTA diuji deterministik tanpa ketergantungan perangkat keras.
-esp-idf-svc = { version = "0.49", optional = true, default-features = true }
+# Versi 0.51 cocok dengan cache lokal esp-idf-svc-0.51.0 + esp-idf-sys-0.36.1.
+# Pada host (cargo test), fitur default=[] sehingga seluruh logika inti diuji tanpa perangkat keras.
+esp-idf-svc = { version = "0.51", optional = true, default-features = true }
+
+[build-dependencies]
+embuild = "0.33"

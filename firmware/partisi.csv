@@ -1,9 +1,9 @@
-# Tata letak partisi dual-slot OTA (A/B) untuk ESP32-S3 (asumsi modul Flash 8 MB).
-# WAJIB diverifikasi ulang terhadap kapasitas Flash pada lembar data modul ESP32-S3 fisik yang dipakai.
+# Tata letak partisi dual-slot OTA (A/B) untuk ESP32-S3 fisik terdeteksi: Flash 16 MB (rev v0.2, COM14).
+# Total ukuran = 0x1000000 (16 MB): ota_0 (4 MB) + ota_1 (4 MB) + storage (~7,875 MB).
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x6000,
 otadata,  data, ota,     0xf000,   0x2000,
 phy_init, data, phy,     0x11000,  0x1000,
-ota_0,    app,  ota_0,   0x20000,  0x300000,
-ota_1,    app,  ota_1,   0x320000, 0x300000,
-storage,  data, spiffs,  0x620000, 0x1E0000,
+ota_0,    app,  ota_0,   0x20000,  0x400000,
+ota_1,    app,  ota_1,   0x420000, 0x400000,
+storage,  data, spiffs,  0x820000, 0x7E0000,
