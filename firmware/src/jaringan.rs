@@ -103,7 +103,7 @@ pub mod esp_transport {
     use esp_idf_svc::sys::{self, EspError};
     use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
-    use crate::jaringan::{format_unix_ke_iso8601, KonfigJaringan};
+    use crate::jaringan::{format_unix_ke_iso8601, BackoffSambung, KonfigJaringan};
 
     /// Mengembalikan `(ts_iso8601_utc, ts_sync)` berdasarkan jam sistem ESP-IDF (SNTP).
     /// Jika belum tersinkronisasi (< 2025-01-01), `ts_sync = false` sesuai aturan T-MQTT-05.
@@ -138,10 +138,28 @@ pub mod esp_transport {
         }))?;
 
         wifi.start()?;
-        println!("[wifi] Menyambung ke SSID '{}' (2,4 GHz)...", cfg.wifi_ssid);
+        let mut backoff = BackoffSambung::baru(1_000, 10_000);
+        for percobaan in 1..=8u32 {
+            println!(
+                "[wifi] Percobaan {}/8 menyambung ke SSID '{}' (2,4 GHz)...",
+                percobaan, cfg.wifi_ssid
+            );
+            match wifi.connect().and_then(|_| wifi.wait_netif_up()) {
+                Ok(_) => {
+                    println!("[wifi] Tersambung! IP: {:?}", wifi.wifi().sta_netif().get_ip_info());
+                    return Ok(wifi);
+                }
+                Err(e) => {
+                    println!("[wifi] Percobaan {} gagal ({:?}), mencoba ulang...", percobaan, e);
+                    let _ = wifi.disconnect();
+                    let jeda = backoff.jeda_berikutnya_ms();
+                    std::thread::sleep(Duration::from_millis(jeda));
+                }
+            }
+        }
+        // Percobaan terakhir agar mengembalikan galat asli bila tetap gagal
         wifi.connect()?;
         wifi.wait_netif_up()?;
-        println!("[wifi] Tersambung! IP: {:?}", wifi.wifi().sta_netif().get_ip_info());
         Ok(wifi)
     }
 
