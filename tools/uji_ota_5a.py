@@ -136,7 +136,7 @@ def main() -> None:
     parser.add_argument("--fw-version", default="0.2.0", help="Versi sasaran pada ota/offer")
     parser.add_argument("--fw-version-code", type=int, default=2, help="Kode versi bilangan bulat pada ota/offer")
     parser.add_argument("--chunk-size", type=int, default=1024, help="Ukuran potongan byte (baku 1024)")
-    parser.add_argument("--jeda-chunk-ms", type=int, default=80, help="Jeda antar potongan ms (baku 80ms = 12,5/s <= 20/s)")
+    parser.add_argument("--jeda-chunk-ms", type=int, default=100, help="Jeda antar potongan ms (baku 100ms = 10/s <= 20/s)")
     parser.add_argument("--timeout-unduh-s", type=int, default=180, help="Timeout unduh pada manifes (detik)")
     parser.add_argument("--timeout-selftest-s", type=int, default=45, help="Timeout self-test pada manifes (detik)")
     parser.add_argument("--log-status", type=Path, help="Simpan seluruh transisi ota/status ke berkas log")
@@ -153,6 +153,7 @@ def main() -> None:
 
     ack_event = threading.Event()
     ack_terakhir: dict = {}
+    ack_diterima_set: set[int] = set()
     downloading_event = threading.Event()
     status_terlihat: list[str] = []
     selesai_event = threading.Event()
@@ -177,6 +178,8 @@ def main() -> None:
             tanda = "5C->5A"
 
         if subtopik == "ota/status":
+            if data.get("slot_aktif") not in ("A", "B"):
+                return
             st = data.get("state", "?")
             alasan = data.get("alasan")
             prev = data.get("state_sebelumnya", "?")
@@ -198,6 +201,8 @@ def main() -> None:
         elif subtopik == "ota/ack":
             ack_terakhir.clear()
             ack_terakhir.update(data)
+            if data.get("diterima") is True and isinstance(data.get("seq"), int):
+                ack_diterima_set.add(data["seq"])
             ack_event.set()
         elif args.pantau:
             ringkas = teks if len(teks) <= 180 else teks[:180] + "..."
@@ -274,28 +279,49 @@ def main() -> None:
                     urutan.insert(3, urutan[1])
                     print("[OTA|T-OTA-07] Mengirim potongan tidak berurutan + duplikat (uji idempotensi)...")
 
-                for idx, seq in enumerate(urutan):
-                    if selesai_event.is_set():
-                        print("[OTA] Status terminal diterima, menghentikan pengiriman potongan.")
-                        break
-                    potongan = raw[seq * chunk_size : (seq + 1) * chunk_size]
+                def kirim_satu_chunk(seq_k: int) -> None:
+                    potongan = raw[seq_k * chunk_size : (seq_k + 1) * chunk_size]
                     csha = hashlib.sha256(potongan).hexdigest()
                     b64 = base64.b64encode(potongan).decode("ascii")
                     payload_chunk = {
                         "schema_version": "1.0",
                         "campaign_id": campaign_id,
                         "device_id": device_id,
-                        "seq": seq,
+                        "seq": seq_k,
                         "total": total_chunks,
                         "data": b64,
                         "chunk_sha256": csha,
                     }
-                    ack_event.clear()
                     client.publish(f"{prefix}/ota/chunk", json.dumps(payload_chunk), qos=1)
-                    ack_event.wait(timeout=1.5)
+
+                # Pengiriman berpipa (pipelined <= 20/s sesuai kontrak) agar cepat lewat broker internet
+                for idx, seq in enumerate(urutan):
+                    if selesai_event.is_set():
+                        print("[OTA] Status terminal diterima, menghentikan pengiriman potongan.")
+                        break
+                    kirim_satu_chunk(seq)
                     if (idx + 1) % 50 == 0 or (idx + 1) == len(urutan):
-                        print(f"[OTA] Terkirim {idx + 1}/{len(urutan)} potongan (seq={seq}, ack={ack_terakhir.get('diterima')})")
+                        print(
+                            f"[OTA] Terkirim {idx + 1}/{len(urutan)} potongan "
+                            f"(seq={seq}, ack_unik={len(ack_diterima_set)}/{total_chunks})"
+                        )
                     time.sleep(args.jeda_chunk_ms / 1000.0)
+
+                # Untuk skenario unduhan penuh, kirim ulang potongan yang belum ter-ACK (maks 10 putaran)
+                if args.skenario != "T-OTA-03":
+                    for putaran in range(10):
+                        if selesai_event.is_set():
+                            break
+                        time.sleep(2.5)
+                        hilang = [s for s in range(total_chunks) if s not in ack_diterima_set]
+                        if not hilang or selesai_event.is_set():
+                            break
+                        print(f"[OTA] Putaran ulang {putaran + 1}/10: mengirim ulang {len(hilang)} potongan belum ter-ACK...")
+                        for seq_h in hilang:
+                            if selesai_event.is_set():
+                                break
+                            kirim_satu_chunk(seq_h)
+                            time.sleep(max(0.15, args.jeda_chunk_ms / 1000.0))
 
                 tunggu = max(60, args.timeout_selftest_s + 20)
                 print(f"[OTA] Menunggu hasil akhir (CONFIRMED / FAILED / ROLLED_BACK) hingga {tunggu}s...")

@@ -102,10 +102,16 @@ if ($SaveOtaBin -ne "") {
 }
 
 if (-not $SkipFlash) {
-    Write-Host "=== [2/3] Flashing ke ESP32-S3 pada $Port (Flash 16 MB, partisi A/B) ==="
+    $bootloaderBin = Get-ChildItem (Join-Path $targetDir "xtensa-esp32s3-espidf\release\build\esp-idf-sys-*\out\build\bootloader\bootloader.bin") -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    Write-Host "=== [2/3] Flashing ke ESP32-S3 pada $Port (Flash 16 MB, partisi A/B, rollback bootloader) ==="
     Push-Location $fwDir
     try {
-        espflash flash --port $Port --flash-size 16mb --partition-table partisi.csv $binPath
+        if ($bootloaderBin) {
+            Write-Host "[bootloader] Memakai bootloader ESP-IDF hasil kompilasi (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y): $bootloaderBin"
+            espflash flash --port $Port --flash-size 16mb --bootloader $bootloaderBin --partition-table partisi.csv $binPath
+        } else {
+            espflash flash --port $Port --flash-size 16mb --partition-table partisi.csv $binPath
+        }
         if ($LASTEXITCODE -ne 0) { throw "espflash gagal (exit=$LASTEXITCODE)." }
     } finally {
         Pop-Location

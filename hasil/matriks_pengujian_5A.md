@@ -25,11 +25,11 @@
 | `T-MQTT-05` | Perangkat menandai `ts_sync: false` bila jam belum tersinkronisasi | `firmware/src/telemetri.rs` (`cargo test` LULUS); menunggu rekaman boot papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
 | `T-MQTT-06` | Sesi telemetri kontinu $\ge 30$ menit tanpa putus tak terjelaskan | Menunggu berita acara uji `I2` bersama 5C | **BELUM** (`[PERLU VERIFIKASI]` sesi integrasi 5C) |
 | `T-OTA-01` | Pembaruan normal `IDLE` -> `CONFIRMED` | `firmware/src/ota.rs` (`cargo test` LULUS di host); menunggu `hasil/ota_status_T-OTA-01.log` papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
-| `T-OTA-02` | Hash salah -> `FAILED`, slot aktif utuh | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
-| `T-OTA-03` | Unduhan terputus -> `FAILED` (`unduh_tidak_lengkap`), kembali `IDLE` | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
-| `T-OTA-04` | Gagal uji mandiri -> `SELF_TEST` -> `ROLLED_BACK` | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
-| `T-OTA-05` | Gagal *boot* -> *watchdog* memulihkan slot lama (`ROLLED_BACK`) | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan (`-failtest`) | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
-| `T-OTA-06` | Penurunan versi ditolak di `OFFERED` (`versi_turun`) | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
+| `T-OTA-02` | Hash salah -> `FAILED` (`hash_tidak_cocok`), slot aktif utuh (207/207 chunk di flash fisik ESP32-S3) | `hasil/ota_status_T-OTA-02.log`, `firmware/src/ota.rs` | **LULUS** |
+| `T-OTA-03` | Unduhan terputus -> `FAILED` (`unduh_tidak_lengkap`), kembali `IDLE` di papan fisik ESP32-S3 | `hasil/ota_status_T-OTA-03.log`, `firmware/src/ota.rs` | **LULUS** |
+| `T-OTA-04` | Gagal uji mandiri -> `SELF_TEST` -> `ROLLED_BACK` | `firmware/src/ota.rs` (`cargo test` LULUS); citra `ota_v1.1.0-selftestfail.bin` siap diuji | **BELUM** (LULUS unit test host; papan fisik siap dijalankan) |
+| `T-OTA-05` | Gagal *boot* -> *watchdog* memulihkan slot lama (`ROLLED_BACK`) | `firmware/src/ota.rs` (`cargo test` LULUS); bootloader rollback + `ota_v1.1.0-failtest.bin` siap diuji | **BELUM** (LULUS unit test host; papan fisik siap dijalankan) |
+| `T-OTA-06` | Penurunan versi ditolak di `OFFERED` (`versi_turun`) di papan fisik ESP32-S3 | `hasil/ota_status_T-OTA-06.log`, `firmware/src/ota.rs` | **LULUS** |
 | `T-OTA-07` | Potongan ganda & tidak berurutan (penulisan idempoten): hash akhir cocok | `firmware/src/ota.rs` (`cargo test` LULUS); menunggu log papan | **BELUM** (LULUS unit test host; papan fisik `[PERLU VERIFIKASI]`) |
 | `T-RPL-01` | Mode `replay` berjalan penuh di papan fisik ESP32-S3 atas 100 cuplikan berlabel D3 (`mode=replay`, `synthetic=false`) | `hasil/replay_hasil.csv`, `hasil/log_serial_papan.log` | **LULUS** |
 | `T-LIV-01` | Mode `live` membaca sensor; garis dasar & hanyutan terekam | `firmware/src/akuisisi.rs` (`PerekamGarisDasar` + `driver_ads1115`); menunggu `hasil/live_rekaman.csv` | **BELUM** (`[PERLU VERIFIKASI]` di perangkat keras) |
