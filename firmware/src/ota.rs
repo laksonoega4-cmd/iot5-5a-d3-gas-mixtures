@@ -289,7 +289,64 @@ pub mod esp_ota_slot {
     //! Menggunakan `esp_partition_erase_range` + `esp_partition_write` pada offset `seq * chunk_size_byte`
     //! agar penulisan 100% idempoten (T-OTA-07), diikuti verifikasi SHA-256 streaming sebelum boot.
     use super::{PenyimpananSlot, Sha256Hasher};
+    use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
     use esp_idf_svc::sys;
+
+    const NVS_NAMESPACE_OTA: &str = "iot5_ota";
+
+    #[derive(Debug, Clone, Default)]
+    pub struct KonteksOtaNvs {
+        pub pending: u8, // 0=idle, 1=menunggu SELF_TEST di slot baru, 2=ROLLED_BACK T-OTA-04 sudah terbit
+        pub campaign_id: String,
+        pub fw_sasaran: String,
+        pub slot_sasaran: String,
+        pub chunk_total: u32,
+    }
+
+    pub fn simpan_konteks_ota_nvs(nvs: &EspDefaultNvsPartition, ctx: &KonteksOtaNvs) {
+        if let Ok(mut store) = EspNvs::<NvsDefault>::new(nvs.clone(), NVS_NAMESPACE_OTA, true) {
+            let _ = store.set_u8("pending", ctx.pending);
+            let _ = store.set_str("camp_id", &ctx.campaign_id);
+            let _ = store.set_str("target_fw", &ctx.fw_sasaran);
+            let _ = store.set_str("target_slot", &ctx.slot_sasaran);
+            let _ = store.set_u32("chunks", ctx.chunk_total);
+            println!(
+                "[ota-nvs] Simpan konteks: pending={} camp={} fw={} slot={} chunks={}",
+                ctx.pending, ctx.campaign_id, ctx.fw_sasaran, ctx.slot_sasaran, ctx.chunk_total
+            );
+        } else {
+            println!("[ota-nvs] GAGAL membuka namespace {}", NVS_NAMESPACE_OTA);
+        }
+    }
+
+    pub fn baca_konteks_ota_nvs(nvs: &EspDefaultNvsPartition) -> KonteksOtaNvs {
+        let mut ctx = KonteksOtaNvs::default();
+        if let Ok(store) = EspNvs::<NvsDefault>::new(nvs.clone(), NVS_NAMESPACE_OTA, true) {
+            let mut buf = [0u8; 64];
+            if let Ok(Some(v)) = store.get_u8("pending") {
+                ctx.pending = v;
+            }
+            if let Ok(Some(s)) = store.get_str("camp_id", &mut buf) {
+                ctx.campaign_id = s.to_string();
+            }
+            if let Ok(Some(s)) = store.get_str("target_fw", &mut buf) {
+                ctx.fw_sasaran = s.to_string();
+            }
+            if let Ok(Some(s)) = store.get_str("target_slot", &mut buf) {
+                ctx.slot_sasaran = s.to_string();
+            }
+            if let Ok(Some(v)) = store.get_u32("chunks") {
+                ctx.chunk_total = v;
+            }
+        }
+        ctx
+    }
+
+    pub fn set_pending_ota_nvs(nvs: &EspDefaultNvsPartition, nilai: u8) {
+        if let Ok(mut store) = EspNvs::<NvsDefault>::new(nvs.clone(), NVS_NAMESPACE_OTA, true) {
+            let _ = store.set_u8("pending", nilai);
+        }
+    }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum StatusBootOta {
@@ -436,8 +493,11 @@ pub mod esp_ota_slot {
             let aktif = sys::esp_ota_get_running_partition();
             if !aktif.is_null() {
                 let mut state: sys::esp_ota_img_states_t = 0;
-                if sys::esp_ota_get_state_partition(aktif, &mut state) == sys::ESP_OK
-                    && state == sys::esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY
+                let rc = sys::esp_ota_get_state_partition(aktif, &mut state);
+                println!("[ota-boot] esp_ota_get_state_partition rc={} state={}", rc, state);
+                if rc == sys::ESP_OK
+                    && (state == sys::esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY
+                        || state == sys::esp_ota_img_states_t_ESP_OTA_IMG_NEW)
                 {
                     return StatusBootOta::PendingVerify;
                 }
@@ -456,7 +516,15 @@ pub mod esp_ota_slot {
 
     pub fn picu_rollback_dan_reboot() -> ! {
         unsafe {
-            let _ = sys::esp_ota_mark_app_invalid_rollback_and_reboot();
+            let rc = sys::esp_ota_mark_app_invalid_rollback_and_reboot();
+            println!(
+                "[ota-rollback] esp_ota_mark_app_invalid_rollback_and_reboot rc={}, fallback set_boot_partition",
+                rc
+            );
+            let lama = sys::esp_ota_get_next_update_partition(std::ptr::null());
+            if !lama.is_null() {
+                let _ = sys::esp_ota_set_boot_partition(lama);
+            }
             sys::esp_restart();
         }
     }
@@ -541,6 +609,50 @@ impl<S: PenyimpananSlot> KlienOta<S> {
 
     pub fn campaign_id_aktif(&self) -> Option<&str> {
         self.manifes_aktif.as_ref().map(|m| m.campaign_id.as_str())
+    }
+
+    pub fn ringkasan_kampanye_aktif(&self) -> Option<(String, String, usize)> {
+        self.manifes_aktif
+            .as_ref()
+            .map(|m| (m.campaign_id.clone(), m.fw_version.clone(), m.chunk_count))
+    }
+
+    /// Menjalankan 3 pemeriksaan uji mandiri (ADC, inferensi vektor acuan, jaringan).
+    pub fn uji_mandiri_perangkat(
+        &self,
+        adc_uji: Option<[i32; 4]>,
+        jaringan_terhubung: bool,
+    ) -> bool {
+        let cek_adc = baca_adc_live_terkendali(adc_uji).is_ok();
+        let y = inferensi(&VEKTOR_UJI[0]);
+        let cek_inf = (y[0] - KELUARAN_ACUAN_INT8[0][0]).abs() <= 1e-2
+            && (y[1] - KELUARAN_ACUAN_INT8[0][1]).abs() <= 1e-2;
+        cek_adc && cek_inf && jaringan_terhubung
+    }
+
+    /// Mencatat transisi status pasca-reboot (`REBOOTING -> SELF_TEST -> CONFIRMED/ROLLED_BACK`)
+    /// ke antrean `ota/status` tanpa mengubah `self.state` dari `Idle`.
+    pub fn catat_status_pasca_reboot(
+        &mut self,
+        campaign_id: &str,
+        fw_sasaran: &str,
+        chunk_total: usize,
+        dari: OtaState,
+        ke: OtaState,
+        alasan: Option<&str>,
+    ) {
+        self.log_status.push(OtaStatusPayload {
+            campaign_id: campaign_id.to_string(),
+            state: ke,
+            state_sebelumnya: dari,
+            alasan: alasan.map(|s| s.to_string()),
+            chunk_diterima: chunk_total,
+            chunk_total,
+            fw_version_berjalan: self.fw_version_berjalan.clone(),
+            fw_version_sasaran: fw_sasaran.to_string(),
+            slot_aktif: self.slot_aktif.clone(),
+            slot_sasaran: self.slot_sasaran.clone(),
+        });
     }
 
     fn transisi(&mut self, ke: OtaState, alasan: Option<&str>) -> OtaStatusPayload {
@@ -728,13 +840,8 @@ impl<S: PenyimpananSlot> KlienOta<S> {
             }
         }
 
-        let cek_adc = baca_adc_live_terkendali(adc_uji).is_ok();
-        let y = inferensi(&VEKTOR_UJI[0]);
-        let cek_inf = (y[0] - KELUARAN_ACUAN_INT8[0][0]).abs() <= 1e-2
-            && (y[1] - KELUARAN_ACUAN_INT8[0][1]).abs() <= 1e-2;
-        let cek_net = jaringan_terhubung;
-
-        if cek_adc && cek_inf && cek_net {
+        let ok = self.uji_mandiri_perangkat(adc_uji, jaringan_terhubung);
+        if ok {
             let _ = self.penyimpanan.konfirmasi_slot_baru();
             if let Some(m) = &self.manifes_aktif {
                 self.fw_version_berjalan = m.fw_version.clone();
@@ -998,5 +1105,45 @@ mod tests {
         let (m_down, _) = buat_biner_dan_manifes("0.1.0", 1, &payload);
         assert_eq!(klien.terima_manifes(m_down, 0), OtaState::Failed);
         assert!(klien.log_status.iter().any(|s| s.alasan.as_deref() == Some("versi_turun")));
+    }
+
+    #[test]
+    fn uji_self_test_dan_pasca_reboot_nvs() {
+        let mut klien = KlienOta::dengan_slot(
+            "g00-b01",
+            "1.4.0",
+            170,
+            "B",
+            "A",
+            SlotMemoriSimulasi::baru(4096),
+        );
+        assert!(klien.uji_mandiri_perangkat(Some([1000, 1000, 1000, 1000]), true));
+        assert!(!klien.uji_mandiri_perangkat(None, true));
+        assert!(!klien.uji_mandiri_perangkat(Some([1000, 1000, 1000, 1000]), false));
+
+        klien.catat_status_pasca_reboot(
+            "ota-nvs-01",
+            "1.4.0",
+            603,
+            OtaState::Rebooting,
+            OtaState::SelfTest,
+            None,
+        );
+        klien.catat_status_pasca_reboot(
+            "ota-nvs-01",
+            "1.4.0",
+            603,
+            OtaState::SelfTest,
+            OtaState::Confirmed,
+            None,
+        );
+        assert_eq!(klien.state, OtaState::Idle);
+        let logs = klien.ambil_log_baru();
+        assert_eq!(logs.len(), 2);
+        assert_eq!(logs[0].campaign_id, "ota-nvs-01");
+        assert_eq!(logs[0].state, OtaState::SelfTest);
+        assert_eq!(logs[1].state, OtaState::Confirmed);
+        assert_eq!(logs[1].chunk_diterima, 603);
+        assert_eq!(logs[1].chunk_total, 603);
     }
 }

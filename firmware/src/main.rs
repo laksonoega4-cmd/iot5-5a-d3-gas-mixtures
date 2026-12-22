@@ -150,7 +150,11 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
         bangun_konfig_mqtt, buat_client_id_unik, heap_bebas_byte, rssi_wifi_dbm, sambung_wifi,
         waktu_utc_sekarang,
     };
-    use ota::esp_ota_slot::{cek_status_boot_ota, picu_rollback_dan_reboot, reboot_sekarang, SlotEspIdfOta, StatusBootOta};
+    use ota::esp_ota_slot::{
+        baca_konteks_ota_nvs, cek_status_boot_ota, picu_rollback_dan_reboot, reboot_sekarang,
+        set_pending_ota_nvs, simpan_konteks_ota_nvs, tandai_app_valid, KonteksOtaNvs,
+        SlotEspIdfOta, StatusBootOta,
+    };
     use ota::{decode_base64, KlienOta, ManifesOta, OtaState, PotonganOta};
     use telemetri::{
         fw_version_code, susun_muatan_alarm, susun_muatan_health, susun_muatan_ota_ack,
@@ -159,36 +163,46 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
     use vektor_acuan::VEKTOR_UJI;
 
     // Skenario T-OTA-05 (-failtest): sengaja memicu kegagalan boot sebelum mark_app_valid
-    // sehingga bootloader ESP-IDF melakukan rollback otomatis ke slot lama.
+    // sehingga bootloader ESP-IDF (atau fallback rollback) kembali ke slot lama dan slot lama
+    // menerbitkan ROLLED_BACK (boot_gagal_watchdog) dengan campaign_id asli dari NVS.
     #[cfg(feature = "failtest_boot")]
     {
-        println!("[ota:failtest_boot] Skenario T-OTA-05 aktif -> memicu panic/reboot sebelum konfirmasi!");
+        println!("[ota:failtest_boot] Skenario T-OTA-05 aktif -> memicu rollback sebelum konfirmasi!");
         FreeRtos::delay_ms(1000);
-        panic!("T-OTA-05 failtest_boot: simulasi kegagalan boot");
+        picu_rollback_dan_reboot();
     }
 
     let peripherals = Peripherals::take().expect("Peripherals::take gagal");
     let sys_loop = EspSystemEventLoop::take().expect("EspSystemEventLoop::take gagal");
     let nvs = EspDefaultNvsPartition::take().expect("EspDefaultNvsPartition::take gagal");
+    let nvs_ota = nvs.clone();
 
     let slot_esp = SlotEspIdfOta::baru().expect("Partisi OTA A/B tidak ditemukan");
     let slot_aktif_str = slot_esp.slot_aktif;
     let slot_sasaran_str = slot_esp.slot_sasaran;
     let status_boot = cek_status_boot_ota();
+    let konteks_nvs = baca_konteks_ota_nvs(&nvs_ota);
     println!(
-        "[papan] fw={} (code={}) | slot_aktif={} -> sasaran={} | status_boot={:?}",
+        "[papan] fw={} (code={}) | slot_aktif={} -> sasaran={} | status_boot={:?} | nvs_pending={} camp={} target_fw={} target_slot={} chunks={}",
         FW_VERSION,
         fw_version_code(),
         slot_aktif_str,
         slot_sasaran_str,
-        status_boot
+        status_boot,
+        konteks_nvs.pending,
+        konteks_nvs.campaign_id,
+        konteks_nvs.fw_sasaran,
+        konteks_nvs.slot_sasaran,
+        konteks_nvs.chunk_total
     );
 
     let _wifi = match sambung_wifi(peripherals.modem, sys_loop, nvs, cfg_net) {
         Ok(w) => w,
         Err(e) => {
             println!("[wifi] GAGAL tersambung: {:?}", e);
-            if status_boot == StatusBootOta::PendingVerify {
+            if (konteks_nvs.pending == 1 && slot_aktif_str == konteks_nvs.slot_sasaran)
+                || status_boot == StatusBootOta::PendingVerify
+            {
                 println!("[ota] Gagal Wi-Fi saat SELF_TEST -> memicu rollback!");
                 picu_rollback_dan_reboot();
             }
@@ -332,6 +346,9 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
             if client.enqueue(&topik_ota_status, qos_status, false, payload.as_bytes()).is_err() {
                 *gagal += 1;
             }
+            if qos_status == QoS::AtLeastOnce {
+                FreeRtos::delay_ms(200);
+            }
         }
     };
 
@@ -361,33 +378,96 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
 
                     if !self_test_selesai {
                         self_test_selesai = true;
-                        match status_boot {
-                            StatusBootOta::PendingVerify => {
-                                let simulasi_gagal = cfg!(feature = "failtest_selftest");
-                                let adc_hasil = if simulasi_gagal { None } else { Some([1000, 1000, 1000, 1000]) };
-                                let hasil = klien_ota.jalankan_self_test(
-                                    uptime_ms_sekarang(),
-                                    adc_hasil,
-                                    !simulasi_gagal,
-                                    false,
+                        let camp = if konteks_nvs.campaign_id.is_empty() {
+                            "unknown"
+                        } else {
+                            konteks_nvs.campaign_id.as_str()
+                        };
+                        let fw_sas = if konteks_nvs.fw_sasaran.is_empty() {
+                            FW_VERSION
+                        } else {
+                            konteks_nvs.fw_sasaran.as_str()
+                        };
+                        let tot = konteks_nvs.chunk_total as usize;
+
+                        let di_slot_baru = (konteks_nvs.pending == 1
+                            && slot_aktif_str == konteks_nvs.slot_sasaran)
+                            || status_boot == StatusBootOta::PendingVerify;
+                        let pulih_gagal_boot = (konteks_nvs.pending == 1
+                            && !konteks_nvs.slot_sasaran.is_empty()
+                            && slot_aktif_str != konteks_nvs.slot_sasaran)
+                            || status_boot == StatusBootOta::PulihDariRollback;
+
+                        if di_slot_baru {
+                            // Jalur A: Boot di slot baru pasca-OTA -> SELF_TEST -> CONFIRMED / ROLLED_BACK
+                            klien_ota.catat_status_pasca_reboot(
+                                camp,
+                                fw_sas,
+                                tot,
+                                OtaState::Rebooting,
+                                OtaState::SelfTest,
+                                None,
+                            );
+                            terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+                            FreeRtos::delay_ms(800);
+
+                            let simulasi_gagal = cfg!(feature = "failtest_selftest");
+                            let adc_hasil = if simulasi_gagal {
+                                None
+                            } else {
+                                Some([1000, 1000, 1000, 1000])
+                            };
+                            let lulus = klien_ota.uji_mandiri_perangkat(adc_hasil, !simulasi_gagal);
+
+                            if lulus {
+                                let _ = tandai_app_valid();
+                                set_pending_ota_nvs(&nvs_ota, 0);
+                                klien_ota.catat_status_pasca_reboot(
+                                    camp,
+                                    fw_sas,
+                                    tot,
+                                    OtaState::SelfTest,
+                                    OtaState::Confirmed,
+                                    None,
                                 );
                                 terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
-                                if hasil == OtaState::RolledBack {
-                                    println!("[ota] SELF_TEST gagal -> memberi jeda kirim ROLLED_BACK lalu rollback!");
-                                    FreeRtos::delay_ms(1500);
-                                    picu_rollback_dan_reboot();
-                                }
-                            }
-                            StatusBootOta::PulihDariRollback => {
-                                klien_ota.catat_transisi_eksternal(OtaState::RolledBack, Some("boot_gagal_watchdog"));
-                                klien_ota.catat_transisi_eksternal(OtaState::Confirmed, Some("rollback_selesai"));
-                                klien_ota.catat_transisi_eksternal(OtaState::Idle, Some("kampanye_dibatalkan"));
+                                println!("[ota] SELF_TEST LULUS -> CONFIRMED (camp={}, fw={})", camp, FW_VERSION);
+                            } else {
+                                set_pending_ota_nvs(&nvs_ota, 2);
+                                klien_ota.catat_status_pasca_reboot(
+                                    camp,
+                                    fw_sas,
+                                    tot,
+                                    OtaState::SelfTest,
+                                    OtaState::RolledBack,
+                                    Some("self_test_gagal"),
+                                );
                                 terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+                                println!("[ota] SELF_TEST GAGAL -> jeda kirim ROLLED_BACK lalu rollback!");
+                                FreeRtos::delay_ms(1500);
+                                picu_rollback_dan_reboot();
                             }
-                            StatusBootOta::Normal => {
-                                klien_ota.catat_transisi_eksternal(OtaState::Idle, None);
-                                terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
-                            }
+                        } else if pulih_gagal_boot {
+                            // Jalur B: Pulih ke slot lama akibat gagal boot (T-OTA-05)
+                            set_pending_ota_nvs(&nvs_ota, 0);
+                            klien_ota.catat_status_pasca_reboot(
+                                camp,
+                                fw_sas,
+                                tot,
+                                OtaState::Rebooting,
+                                OtaState::RolledBack,
+                                Some("boot_gagal_watchdog"),
+                            );
+                            terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+                            println!("[ota] Pulih di slot {} -> ROLLED_BACK (boot_gagal_watchdog, camp={})", slot_aktif_str, camp);
+                        } else if konteks_nvs.pending == 2 {
+                            // Jalur C: Slot lama hidup kembali setelah T-OTA-04 sudah menerbitkan ROLLED_BACK
+                            set_pending_ota_nvs(&nvs_ota, 0);
+                            println!("[ota] Rollback T-OTA-04 selesai di slot {} (camp={}); status ROLLED_BACK dipertahankan.", slot_aktif_str, camp);
+                        } else {
+                            // Jalur D: Boot normal
+                            klien_ota.catat_transisi_eksternal(OtaState::Idle, None);
+                            terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
                         }
                     }
                 }
@@ -450,6 +530,18 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                         terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
 
                         if klien_ota.state == OtaState::Rebooting {
+                            if let Some((camp_id, fw_ver, chunks)) = klien_ota.ringkasan_kampanye_aktif() {
+                                simpan_konteks_ota_nvs(
+                                    &nvs_ota,
+                                    &KonteksOtaNvs {
+                                        pending: 1,
+                                        campaign_id: camp_id,
+                                        fw_sasaran: fw_ver,
+                                        slot_sasaran: slot_sasaran_str.to_string(),
+                                        chunk_total: chunks as u32,
+                                    },
+                                );
+                            }
                             println!("[ota] READY_TO_BOOT -> REBOOTING! Restart ESP32-S3 dalam 1,5 detik...");
                             FreeRtos::delay_ms(1500);
                             reboot_sekarang();
