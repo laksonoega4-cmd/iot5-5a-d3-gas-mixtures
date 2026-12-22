@@ -183,7 +183,7 @@ pub mod esp_transport {
     ) -> MqttClientConfiguration<'a> {
         let mut mqtt_cfg = MqttClientConfiguration {
             client_id: Some(client_id_unik),
-            keep_alive_interval: Some(Duration::from_secs(30)),
+            keep_alive_interval: Some(Duration::from_secs(60)),
             reconnect_timeout: Some(Duration::from_secs(5)),
             buffer_size: 4096,
             out_buffer_size: 4096,

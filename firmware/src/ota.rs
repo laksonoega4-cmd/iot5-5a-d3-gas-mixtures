@@ -512,6 +512,10 @@ impl<S: PenyimpananSlot> KlienOta<S> {
         let _ = self.transisi(ke, alasan);
     }
 
+    pub fn reset_waktu_mulai_unduh(&mut self, sekarang_ms: u64) {
+        self.mulai_unduh_ms = sekarang_ms;
+    }
+
     fn transisi(&mut self, ke: OtaState, alasan: Option<&str>) -> OtaStatusPayload {
         let dari = self.state;
         self.state = ke;

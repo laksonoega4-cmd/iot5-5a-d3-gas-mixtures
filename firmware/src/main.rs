@@ -381,7 +381,10 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                     println!("[mqtt] Menerima ota/offer ({} byte)", teks.len());
                     match ManifesOta::dari_json(&teks) {
                         Some(manifes) => {
-                            let _ = klien_ota.terima_manifes(manifes, uptime_ms_sekarang());
+                            if klien_ota.terima_manifes(manifes, uptime_ms_sekarang()) == OtaState::Downloading {
+                                // Mulai hitung timeout unduhan SETELAH hapus flash slot pasif selesai
+                                klien_ota.reset_waktu_mulai_unduh(uptime_ms_sekarang());
+                            }
                         }
                         None => {
                             klien_ota.catat_transisi_eksternal(OtaState::Offered, None);

@@ -228,7 +228,7 @@ def main() -> None:
             if args.skenario == "T-OTA-02":
                 fw_sha = "0" * 64  # Sengaja salah untuk menguji hash_tidak_cocok
             elif args.skenario == "T-OTA-03":
-                timeout_unduh = min(timeout_unduh, 15)  # Agar cepat teruji unduh_tidak_lengkap
+                timeout_unduh = min(timeout_unduh, 20)  # Agar cepat teruji unduh_tidak_lengkap
             elif args.skenario == "T-OTA-06":
                 fw_ver = "0.0.9"
                 fw_code = 1  # <= versi berjalan -> ditolak versi_turun
@@ -259,13 +259,14 @@ def main() -> None:
 
             if args.skenario == "T-OTA-06":
                 selesai_event.wait(timeout=15)
+                time.sleep(2.0)
             else:
                 print("[OTA] Menunggu ESP32-S3 selesai menghapus slot pasif & mengirim status DOWNLOADING...")
-                if not downloading_event.wait(timeout=20):
-                    print("[OTA] PERINGATAN: belum menerima DOWNLOADING dalam 20s, tetap melanjutkan pengiriman.")
+                if not downloading_event.wait(timeout=45):
+                    print("[OTA] PERINGATAN: belum menerima DOWNLOADING dalam 45s, tetap melanjutkan pengiriman.")
                 urutan = list(range(total_chunks))
                 if args.skenario == "T-OTA-03":
-                    urutan = urutan[: max(1, total_chunks // 3)]
+                    urutan = urutan[: min(10, max(1, total_chunks // 3))]
                     print(f"[OTA|T-OTA-03] Sengaja memutus pengiriman setelah {len(urutan)}/{total_chunks} chunk...")
                 elif args.skenario == "T-OTA-07" and total_chunks >= 4:
                     # Tukar urutan 2 potongan dan kirim duplikat
@@ -274,6 +275,9 @@ def main() -> None:
                     print("[OTA|T-OTA-07] Mengirim potongan tidak berurutan + duplikat (uji idempotensi)...")
 
                 for idx, seq in enumerate(urutan):
+                    if selesai_event.is_set():
+                        print("[OTA] Status terminal diterima, menghentikan pengiriman potongan.")
+                        break
                     potongan = raw[seq * chunk_size : (seq + 1) * chunk_size]
                     csha = hashlib.sha256(potongan).hexdigest()
                     b64 = base64.b64encode(potongan).decode("ascii")
@@ -296,6 +300,7 @@ def main() -> None:
                 tunggu = max(60, args.timeout_selftest_s + 20)
                 print(f"[OTA] Menunggu hasil akhir (CONFIRMED / FAILED / ROLLED_BACK) hingga {tunggu}s...")
                 selesai_event.wait(timeout=tunggu)
+                time.sleep(2.5)
 
             print(f"[OTA] Ringkasan transisi terlihat: {' -> '.join(status_terlihat)}")
         else:
