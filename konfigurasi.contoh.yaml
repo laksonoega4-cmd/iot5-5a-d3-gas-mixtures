@@ -1,0 +1,11 @@
+# Contoh konfigurasi kredensial perangkat & broker (nilai dikosongkan sesuai Bagian 17.1).
+perangkat:
+  tenant: ""
+  device_id: ""
+  wifi_ssid: ""
+  wifi_password: ""
+  mqtt_host: ""
+  mqtt_port: 8883
+  mqtt_tls: true
+  mqtt_username: ""
+  mqtt_password: ""

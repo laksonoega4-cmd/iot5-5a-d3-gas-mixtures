@@ -1,0 +1,33 @@
+# Berkas rahasia & kredensial lokal (TIDAK BOLEH masuk Git maupun arsip penyerahan)
+.env
+*.pem
+*.key
+*.crt
+rahasia.yaml
+firmware/.env
+firmware/secrets.rs
+
+# Arsip data mentah D3 berukuran besar (>1,5 GB setelah diekstrak)
+data/raw/
+*.zip
+*.txt
+!hasil/*.txt
+!dok/*.txt
+!requirements.txt
+
+# Berkas perantara berukuran besar / cache
+data/interim/
+__pycache__/
+*.pyc
+.venv/
+firmware/target/
+
+# Berkas sementara kompilasi LaTeX
+dok/*.aux
+dok/*.bbl
+dok/*.blg
+dok/*.log
+dok/*.out
+dok/*.toc
+dok/*.fls
+dok/*.fdb_latexmk

@@ -1,0 +1,90 @@
+{
+  "tanggal": "2026-12-22T04:36:24Z",
+  "checksums": [
+    {
+      "berkas": "gas+sensor+array+under+dynamic+gas+mixtures.zip",
+      "ukuran_byte": 369001314,
+      "sha256": "8b6323b801363e11343ba1a5a7718e76666b715e753b3a40dbdfd1838d953fe7"
+    },
+    {
+      "berkas": "ethylene_CO.txt",
+      "ukuran_byte": 642945087,
+      "sha256": "eb979ebf40f22bb7206b4fdd335fad6da51ad0289d2a37fdb1fff2f6e425487e"
+    },
+    {
+      "berkas": "ethylene_methane.txt",
+      "ukuran_byte": 638311247,
+      "sha256": "a00f383f2734850cf61370dc687cb09e9b400648549567a2f6a43e5c6a99aaf2"
+    }
+  ],
+  "kampanye": [
+    {
+      "berkas": "ethylene_CO.txt",
+      "ukuran_byte": 642945087,
+      "baris_fisik": 4208262,
+      "baris_header": 1,
+      "header_teks": "Time (seconds), CO conc (ppm), Ethylene conc (ppm), sensor readings (16 channels)",
+      "baris_terbaca_valid": 3373711,
+      "baris_dibuang_kolom": 0,
+      "baris_dibuang_nan": 0,
+      "baris_dibuang_sensor_nonpos": 834550,
+      "baris_waktu_mundur": 0,
+      "waktu_awal_s": 1.91,
+      "waktu_akhir_s": 42087.55,
+      "target_pendamping": {
+        "min": 0.0,
+        "p25": 0.0,
+        "median": 0.0,
+        "p75": 266.67,
+        "max": 533.33,
+        "mean": 124.49733606405523,
+        "std": 159.10394081690868,
+        "proporsi_nol": 0.5906555125794711
+      },
+      "target_etilena": {
+        "min": 0.0,
+        "p25": 0.0,
+        "median": 6.67,
+        "p75": 10.0,
+        "max": 20.0,
+        "mean": 5.269917743398888,
+        "std": 5.6729374529070045,
+        "proporsi_nol": 0.49115647428010284
+      }
+    },
+    {
+      "berkas": "ethylene_methane.txt",
+      "ukuran_byte": 638311247,
+      "baris_fisik": 4178505,
+      "baris_header": 1,
+      "header_teks": "Time (seconds), Methane conc (ppm), Ethylene conc (ppm), sensor readings (16 channels)",
+      "baris_terbaca_valid": 4178342,
+      "baris_dibuang_kolom": 0,
+      "baris_dibuang_nan": 0,
+      "baris_dibuang_sensor_nonpos": 162,
+      "baris_waktu_mundur": 0,
+      "waktu_awal_s": 1.61,
+      "waktu_akhir_s": 41790.19,
+      "target_pendamping": {
+        "min": 0.0,
+        "p25": 0.0,
+        "median": 0.0,
+        "p75": 100.0,
+        "max": 296.67,
+        "mean": 58.087280823350504,
+        "std": 76.64003444617991,
+        "proporsi_nol": 0.5573000008137199
+      },
+      "target_etilena": {
+        "min": 0.0,
+        "p25": 0.0,
+        "median": 0.0,
+        "p75": 8.33,
+        "max": 20.0,
+        "mean": 4.369647666466746,
+        "std": 5.521335514757238,
+        "proporsi_nol": 0.5684987011594551
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# Konfigurasi Cargo untuk firmware Kelas 5A (ESP32-S3, Jalur B: std di atas ESP-IDF).
+# Default tetap membangun di host agar `cargo test` dan simulasi host berjalan langsung.
+# Untuk build & flash ke ESP32-S3 fisik (setelah `espup install` + source export-esp.ps1):
+#   cargo esp-build
+#   espflash flash --monitor --partition-table partisi.csv target/xtensa-esp32s3-espidf/release/iot5_firmware
+
+[alias]
+esp-build = "build --target xtensa-esp32s3-espidf --features espidf --release"
+esp-check = "check --target xtensa-esp32s3-espidf --features espidf"
+
+[target.xtensa-esp32s3-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor --partition-table partisi.csv"
+rustflags = ["--cfg", "espidf_time64"]
+
+[env]
+MCU = "esp32s3"
+ESP_IDF_VERSION = "v5.2.2"

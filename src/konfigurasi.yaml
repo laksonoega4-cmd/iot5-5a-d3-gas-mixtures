@@ -1,0 +1,89 @@
+# Konfigurasi Terpusat Tugas P3 — D3 (Gas Sensor Array Under Dynamic Gas Mixtures)
+# Kelas 5A (Ega Laksono Putra, Irsyad Wiratama, Gigan Alfiandi Arka)
+# Pasangan Kelas 5C (Adrianta Fajar Surapramana, M Farel Alberto Firest)
+# Seluruh parameter pra-pemrosesan, pembagian data, pelatihan, dan anggaran memori dipusatkan di sini.
+
+seed: 20260503
+
+identitas:
+  kelas_edge: "5A"
+  kelas_platform: "5C"
+  tenant_default: "d3-5a5c"
+  device_id_default: "d3-5a-b01"
+  anggota_5a:
+    - "Ega Laksono Putra"
+    - "Irsyad Wiratama"
+    - "Gigan Alfiandi Arka"
+  anggota_5c:
+    - "Adrianta Fajar Surapramana"
+    - "M Farel Alberto Firest"
+
+dataset:
+  kode: "D3"
+  nama_resmi: "Gas Sensor Array Under Dynamic Gas Mixtures"
+  tautan: "https://archive.ics.uci.edu/dataset/322/gas+sensor+array+under+dynamic+gas+mixtures"
+  tautan_unduh: "https://archive.ics.uci.edu/static/public/322/gas+sensor+array+under+dynamic+gas+mixtures.zip"
+  doi: "10.24432/C5WP4C"
+  lisensi: "CC BY 4.0"
+  direktori_raw: "data/raw"
+  direktori_interim: "data/interim"
+  nama_arsip: "gas+sensor+array+under+dynamic+gas+mixtures.zip"
+  kampanye:
+    - nama: "ethylene_CO"
+      berkas: "ethylene_CO.txt"
+      gas_pendamping: "CO"
+      rentang_pendamping_ppm: [0.0, 600.0]
+      rentang_etilena_ppm: [0.0, 20.0]
+    - nama: "ethylene_methane"
+      berkas: "ethylene_methane.txt"
+      gas_pendamping: "methane"
+      rentang_pendamping_ppm: [0.0, 300.0]
+      rentang_etilena_ppm: [0.0, 20.0]
+  jumlah_sensor: 16
+  konversi_kohm_pembilang: 40000.0
+  nilai_sensor_min_valid: 1.0e-3
+  ukuran_chunk_baris: 100000
+
+praproses:
+  laju_cuplik_hz: 100.0
+  panjang_jendela_baris: 1000      # 10 detik @ 100 Hz
+  langkah_geser_baris: 500         # 5 detik @ 100 Hz (overlap 50%)
+  # 6 fitur per sensor x 16 sensor = 96 fitur (termasuk 2 fitur transien: delta_half & slope_quarter)
+  fitur_per_sensor: ["mean", "std", "delta_half", "slope_quarter", "min", "max"]
+  target_agregasi: "akhir_jendela" # nilai setpoint pada akhir jendela (kausal)
+
+pembagian:
+  protokol: "blok-waktu-dengan-jeda"
+  jumlah_blok_total: 6             # B0..B4 untuk nested CV (5 lipatan luar), B5 dibekukan untuk uji akhir
+  indeks_blok_uji_beku: 5
+  jeda_minimum_baris: 2000         # 20 detik (2x panjang jendela, mencegah kebocoran jendela)
+
+pelatihan:
+  kampanye_utama: "ethylene_CO"    # Model utama untuk ekspor ke ESP32-S3; kedua kampanye dilatih & dilaporkan
+  ridge_alphas: [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+  mlp_kandidat:
+    - hidden: [32, 16]
+      lr: 0.002
+      l2: 0.0001
+      epochs: 40
+      batch_size: 64
+    - hidden: [24, 12]
+      lr: 0.002
+      l2: 0.001
+      epochs: 40
+      batch_size: 64
+    - hidden: [32, 16]
+      lr: 0.001
+      l2: 0.001
+      epochs: 50
+      batch_size: 64
+
+anggaran_perangkat:
+  # Ditetapkan SEBELUM pelatihan dan ekspor selesai (Bagian 7.3.1 & Gerbang Mutu G3)
+  max_bobot_byte: 16384            # 16 KB untuk bobot int8 + parameter skala + bias
+  max_penyangga_byte: 4096         # 4 KB untuk penyangga kerja inferensi di stack
+  max_latensi_ms: 10.0             # Batas atas p95 waktu inferensi pada ESP32-S3
+  ambang_selisih_maks_ppm:
+    pendamping: 5.0                # <= 5,0 ppm pada rentang 0..600 ppm (<1% full scale)
+    etilena: 0.5                   # <= 0,5 ppm pada rentang 0..20 ppm (2,5% full scale)
+  jumlah_vektor_acuan: 100

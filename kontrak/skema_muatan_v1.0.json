@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://its.ac.id/iot5/kontrak/skema_muatan_v1.0.json",
+  "title": "Skema Muatan MQTT v1.0 — Pasangan Kelas 5A & 5C (Case D3 / P3)",
+  "description": "Skema validasi deklaratif bersama untuk ingestion Kelas 5C (Adrianta & Farel) atas muatan dari perangkat Kelas 5A (Ega, Irsyad, Gigan).",
+  "$defs": {
+    "medan_wajib_bersama": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "device_id",
+        "msg_id",
+        "ts",
+        "ts_sync",
+        "uptime_ms",
+        "fw_version",
+        "mode",
+        "synthetic"
+      ],
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "device_id": { "type": "string", "pattern": "^[a-z0-9-]+$", "minLength": 3, "maxLength": 32 },
+        "msg_id": { "type": "string", "minLength": 5, "maxLength": 64 },
+        "ts": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+        "ts_sync": { "type": "boolean" },
+        "uptime_ms": { "type": "integer", "minimum": 0 },
+        "fw_version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "mode": { "enum": ["replay", "live"] },
+        "synthetic": { "type": "boolean" }
+      }
+    },
+    "telemetry_inference_p3": {
+      "allOf": [
+        { "$ref": "#/$defs/medan_wajib_bersama" },
+        {
+          "type": "object",
+          "required": [
+            "model_id",
+            "model_sha256",
+            "tugas",
+            "label",
+            "label_idx",
+            "skor",
+            "nilai",
+            "nilai_satuan",
+            "latensi_inferensi_us",
+            "sumber_cuplikan"
+          ],
+          "properties": {
+            "model_id": { "type": "string", "minLength": 1 },
+            "model_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "tugas": { "const": "regresi" },
+            "label": { "type": "null" },
+            "label_idx": { "type": "null" },
+            "skor": { "type": "null" },
+            "nilai": {
+              "type": "object",
+              "properties": {
+                "CO": { "type": "number" },
+                "methane": { "type": "number" },
+                "etilena": { "type": "number" }
+              },
+              "required": ["etilena"],
+              "minProperties": 2
+            },
+            "nilai_satuan": { "const": "ppm" },
+            "latensi_inferensi_us": { "type": "integer", "minimum": 0 },
+            "sumber_cuplikan": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "telemetry_raw": {
+      "allOf": [
+        { "$ref": "#/$defs/medan_wajib_bersama" },
+        {
+          "type": "object",
+          "required": ["kanal", "nilai_adc", "nilai_satuan", "resistansi_kohm"],
+          "properties": {
+            "kanal": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 16 },
+            "nilai_adc": { "type": "array", "items": { "type": "integer" }, "minItems": 1, "maxItems": 16 },
+            "nilai_satuan": { "const": "LSB" },
+            "resistansi_kohm": { "type": "array", "items": { "type": "number" }, "minItems": 1, "maxItems": 16 },
+            "suhu_c": { "type": ["number", "null"] },
+            "kelembapan_rh": { "type": ["number", "null"] },
+            "catatan": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "telemetry_health": {
+      "allOf": [
+        { "$ref": "#/$defs/medan_wajib_bersama" },
+        {
+          "type": "object",
+          "required": [
+            "heap_bebas_byte",
+            "rssi_dbm",
+            "reconnect_count",
+            "publish_gagal_count",
+            "reset_reason",
+            "slot_aktif"
+          ],
+          "properties": {
+            "heap_bebas_byte": { "type": "integer", "minimum": 0 },
+            "rssi_dbm": { "type": "integer", "minimum": -120, "maximum": 0 },
+            "reconnect_count": { "type": "integer", "minimum": 0 },
+            "publish_gagal_count": { "type": "integer", "minimum": 0 },
+            "reset_reason": { "type": "string" },
+            "slot_aktif": { "enum": ["A", "B"] }
+          }
+        }
+      ]
+    },
+    "event_alarm": {
+      "allOf": [
+        { "$ref": "#/$defs/medan_wajib_bersama" },
+        {
+          "type": "object",
+          "required": ["jenis", "tingkat", "nilai_pemicu", "ambang", "pesan"],
+          "properties": {
+            "jenis": { "enum": ["konsentrasi_tinggi", "sensor_jenuh", "kalibrasi_hanyut"] },
+            "tingkat": { "enum": ["info", "peringatan", "kritis"] },
+            "nilai_pemicu": { "type": "number" },
+            "ambang": { "type": "number" },
+            "pesan": { "type": "string", "maxLength": 160 }
+          }
+        }
+      ]
+    },
+    "state_online": {
+      "allOf": [
+        { "$ref": "#/$defs/medan_wajib_bersama" },
+        {
+          "type": "object",
+          "required": ["status", "alasan", "slot_aktif"],
+          "properties": {
+            "status": { "enum": ["online", "offline"] },
+            "alasan": { "enum": ["boot", "shutdown", "will"] },
+            "slot_aktif": { "enum": ["A", "B"] }
+          }
+        }
+      ]
+    },
+    "ota_status": {
+      "allOf": [
+        { "$ref": "#/$defs/medan_wajib_bersama" },
+        {
+          "type": "object",
+          "required": [
+            "campaign_id",
+            "state",
+            "state_sebelumnya",
+            "alasan",
+            "chunk_diterima",
+            "chunk_total",
+            "fw_version_berjalan",
+            "fw_version_sasaran",
+            "slot_aktif",
+            "slot_sasaran"
+          ],
+          "properties": {
+            "campaign_id": { "type": "string" },
+            "state": {
+              "enum": [
+                "IDLE", "OFFERED", "DOWNLOADING", "VERIFYING", "READY_TO_BOOT",
+                "REBOOTING", "SELF_TEST", "CONFIRMED", "FAILED", "ROLLED_BACK"
+              ]
+            },
+            "state_sebelumnya": {
+              "enum": [
+                "IDLE", "OFFERED", "DOWNLOADING", "VERIFYING", "READY_TO_BOOT",
+                "REBOOTING", "SELF_TEST", "CONFIRMED", "FAILED", "ROLLED_BACK"
+              ]
+            },
+            "alasan": { "type": ["string", "null"] },
+            "chunk_diterima": { "type": "integer", "minimum": 0 },
+            "chunk_total": { "type": "integer", "minimum": 0 },
+            "fw_version_berjalan": { "type": "string" },
+            "fw_version_sasaran": { "type": "string" },
+            "slot_aktif": { "enum": ["A", "B"] },
+            "slot_sasaran": { "enum": ["A", "B"] }
+          }
+        }
+      ]
+    }
+  }
+}
