@@ -127,7 +127,7 @@ pub mod esp_transport {
         let auth = if cfg.wifi_pass.is_empty() {
             AuthMethod::None
         } else {
-            AuthMethod::WPA2Personal
+            AuthMethod::WPA2WPA3Personal
         };
 
         wifi.set_configuration(&Configuration::Client(ClientConfiguration {
@@ -138,6 +138,8 @@ pub mod esp_transport {
         }))?;
 
         wifi.start()?;
+        // Nonaktifkan power-save Wi-Fi agar penerimaan chunk OTA & MQTT responsif
+        let _ = unsafe { sys::esp_wifi_set_ps(sys::wifi_ps_type_t_WIFI_PS_NONE) };
         let mut backoff = BackoffSambung::baru(1_000, 10_000);
         for percobaan in 1..=8u32 {
             println!(
@@ -163,13 +165,24 @@ pub mod esp_transport {
         Ok(wifi)
     }
 
+    pub fn buat_client_id_unik(device_id: &str) -> String {
+        let mut mac = [0u8; 6];
+        let err = unsafe { sys::esp_read_mac(mac.as_mut_ptr(), sys::esp_mac_type_t_ESP_MAC_WIFI_STA) };
+        if err == sys::ESP_OK {
+            format!("{}-{:02x}{:02x}{:02x}", device_id, mac[3], mac[4], mac[5])
+        } else {
+            format!("{}-s3", device_id)
+        }
+    }
+
     pub fn bangun_konfig_mqtt<'a>(
         cfg: &'a KonfigJaringan,
+        client_id_unik: &'a str,
         lwt_topik: &'a str,
         lwt_muatan: &'a [u8],
     ) -> MqttClientConfiguration<'a> {
         let mut mqtt_cfg = MqttClientConfiguration {
-            client_id: Some(cfg.device_id),
+            client_id: Some(client_id_unik),
             keep_alive_interval: Some(Duration::from_secs(30)),
             reconnect_timeout: Some(Duration::from_secs(5)),
             buffer_size: 4096,

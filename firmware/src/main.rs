@@ -135,6 +135,7 @@ enum PesanMasukMqtt {
 }
 
 #[cfg(feature = "espidf")]
+#[allow(unreachable_code, unused_variables)]
 fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
     use std::sync::mpsc;
 
@@ -145,7 +146,10 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
     use esp_idf_svc::nvs::EspDefaultNvsPartition;
     use esp_idf_svc::sntp::EspSntp;
 
-    use jaringan::esp_transport::{bangun_konfig_mqtt, heap_bebas_byte, rssi_wifi_dbm, sambung_wifi, waktu_utc_sekarang};
+    use jaringan::esp_transport::{
+        bangun_konfig_mqtt, buat_client_id_unik, heap_bebas_byte, rssi_wifi_dbm, sambung_wifi,
+        waktu_utc_sekarang,
+    };
     use ota::esp_ota_slot::{cek_status_boot_ota, picu_rollback_dan_reboot, reboot_sekarang, SlotEspIdfOta, StatusBootOta};
     use ota::{decode_base64, KlienOta, ManifesOta, OtaState, PotonganOta};
     use telemetri::{
@@ -217,7 +221,9 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
         "will",
         slot_aktif_str,
     );
-    let mqtt_cfg = bangun_konfig_mqtt(cfg_net, &topik_state, lwt_json.as_bytes());
+    let client_id_unik = buat_client_id_unik(cfg_net.device_id);
+    println!("[mqtt] client_id={}", client_id_unik);
+    let mqtt_cfg = bangun_konfig_mqtt(cfg_net, &client_id_unik, &topik_state, lwt_json.as_bytes());
 
     let (tx, rx) = mpsc::channel::<PesanMasukMqtt>();
     let offer_match = topik_ota_offer.clone();

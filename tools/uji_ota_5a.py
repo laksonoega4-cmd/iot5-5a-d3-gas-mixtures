@@ -153,6 +153,7 @@ def main() -> None:
 
     ack_event = threading.Event()
     ack_terakhir: dict = {}
+    downloading_event = threading.Event()
     status_terlihat: list[str] = []
     selesai_event = threading.Event()
 
@@ -190,6 +191,8 @@ def main() -> None:
             if log_fh:
                 log_fh.write(teks + "\n")
                 log_fh.flush()
+            if st == "DOWNLOADING":
+                downloading_event.set()
             if st in ("CONFIRMED", "FAILED", "ROLLED_BACK"):
                 selesai_event.set()
         elif subtopik == "ota/ack":
@@ -253,11 +256,13 @@ def main() -> None:
             }
             print(f"[OTA] Menerbitkan ota/offer skenario {args.skenario}: {len(raw)} B, {total_chunks} chunk, sha256={fw_sha[:16]}...")
             client.publish(f"{prefix}/ota/offer", json.dumps(manifes), qos=1)
-            time.sleep(1.5)
 
             if args.skenario == "T-OTA-06":
                 selesai_event.wait(timeout=15)
             else:
+                print("[OTA] Menunggu ESP32-S3 selesai menghapus slot pasif & mengirim status DOWNLOADING...")
+                if not downloading_event.wait(timeout=20):
+                    print("[OTA] PERINGATAN: belum menerima DOWNLOADING dalam 20s, tetap melanjutkan pengiriman.")
                 urutan = list(range(total_chunks))
                 if args.skenario == "T-OTA-03":
                     urutan = urutan[: max(1, total_chunks // 3)]
