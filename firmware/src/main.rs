@@ -323,8 +323,13 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                 ModeOperasi::Replay,
                 &st,
             );
+            let qos_status = if st.state == OtaState::Downloading && st.state_sebelumnya == OtaState::Downloading {
+                QoS::AtMostOnce // Progres berkala non-blocking agar tidak menumpuk antrean QoS-1 EMQX
+            } else {
+                QoS::AtLeastOnce // Seluruh transisi keadaan wajib tetap QoS 1 sesuai kontrak
+            };
             println!("[ota/status] {} -> {} (alasan={:?})", st.state_sebelumnya.as_str(), st.state.as_str(), st.alasan);
-            if client.enqueue(&topik_ota_status, QoS::AtLeastOnce, false, payload.as_bytes()).is_err() {
+            if client.enqueue(&topik_ota_status, qos_status, false, payload.as_bytes()).is_err() {
                 *gagal += 1;
             }
         }
@@ -337,7 +342,9 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                     mqtt_terhubung = true;
                     println!("[mqtt] Tersambung ke {}", cfg_net.mqtt_uri);
                     let _ = mqtt.subscribe(&topik_ota_offer, QoS::AtLeastOnce);
-                    let _ = mqtt.subscribe(&topik_ota_chunk, QoS::AtLeastOnce);
+                    // Langganan ota/chunk memakai QoS 0 (di atas TCP andal + chunk_sha256) agar broker publik
+                    // tidak tertahan batas inflight QoS-1 pada koneksi seluler RTT tinggi.
+                    let _ = mqtt.subscribe(&topik_ota_chunk, QoS::AtMostOnce);
 
                     let (ts, sync) = waktu_utc_sekarang();
                     let online = susun_muatan_state_online(
