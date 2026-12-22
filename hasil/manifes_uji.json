@@ -1,0 +1,120 @@
+{
+  "schema_version": "1.0",
+  "dataset": "D3",
+  "dataset_doi": "10.24432/C5WP4C",
+  "protokol": "blok-waktu-dengan-jeda",
+  "panjang_jendela_baris": 1000,
+  "langkah_geser_baris": 500,
+  "jeda_minimum_baris": 2000,
+  "seed": 20260503,
+  "dibekukan_pada": "2026-12-22T04:38:36Z",
+  "kampanye": {
+    "ethylene_CO": {
+      "berkas_sumber": "ethylene_CO.txt",
+      "total_baris_valid": 3373711,
+      "total_jendela": 6746,
+      "batas_blok_baris": [
+        [
+          0,
+          562284
+        ],
+        [
+          562285,
+          1124569
+        ],
+        [
+          1124570,
+          1686854
+        ],
+        [
+          1686855,
+          2249139
+        ],
+        [
+          2249140,
+          2811424
+        ],
+        [
+          2811425,
+          3373710
+        ]
+      ],
+      "blok_latih_cv": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "blok_uji_beku": [
+        5
+      ],
+      "jeda_minimum_baris": 2000,
+      "jumlah_jendela_latih_cv": 5609,
+      "jumlah_jendela_uji_beku": 1123,
+      "jumlah_jendela_dibuang_jeda": 4,
+      "rentang_indeks_jendela_uji": [
+        5623,
+        6745
+      ],
+      "rentang_baris_uji": [
+        2811500,
+        3373499
+      ]
+    },
+    "ethylene_methane": {
+      "berkas_sumber": "ethylene_methane.txt",
+      "total_baris_valid": 4178342,
+      "total_jendela": 8355,
+      "batas_blok_baris": [
+        [
+          0,
+          696389
+        ],
+        [
+          696390,
+          1392779
+        ],
+        [
+          1392780,
+          2089169
+        ],
+        [
+          2089170,
+          2785559
+        ],
+        [
+          2785560,
+          3481949
+        ],
+        [
+          3481950,
+          4178341
+        ]
+      ],
+      "blok_latih_cv": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "blok_uji_beku": [
+        5
+      ],
+      "jeda_minimum_baris": 2000,
+      "jumlah_jendela_latih_cv": 6950,
+      "jumlah_jendela_uji_beku": 1391,
+      "jumlah_jendela_dibuang_jeda": 4,
+      "rentang_indeks_jendela_uji": [
+        6964,
+        8354
+      ],
+      "rentang_baris_uji": [
+        3482000,
+        4177999
+      ]
+    }
+  },
+  "catatan": "Dibekukan dan di-commit sebelum penyetelan hiperparameter dimulai (Bagian 6.4)."
+}
