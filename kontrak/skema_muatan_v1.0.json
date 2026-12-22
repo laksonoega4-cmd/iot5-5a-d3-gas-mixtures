@@ -56,6 +56,8 @@
             "nilai": {
               "type": "object",
               "properties": {
+                "gas_companion_ppm": { "type": "number" },
+                "ethylene_ppm": { "type": "number" },
                 "CO": { "type": "number" },
                 "methane": { "type": "number" },
                 "etilena": { "type": "number" }

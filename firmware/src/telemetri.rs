@@ -85,7 +85,7 @@ pub fn susun_muatan_inferensi_p3(
             "\"mode\":\"{}\",\"synthetic\":false,",
             "\"model_id\":\"{}\",\"model_sha256\":\"{}\",\"tugas\":\"regresi\",",
             "\"label\":null,\"label_idx\":null,\"skor\":null,",
-            "\"nilai\":{{\"{}\":{:.3},\"etilena\":{:.3}}},\"nilai_satuan\":\"ppm\",",
+            "\"nilai\":{{\"gas_companion_ppm\":{:.3},\"ethylene_ppm\":{:.3},\"{}\":{:.3},\"etilena\":{:.3}}},\"nilai_satuan\":\"ppm\",",
             "\"latensi_inferensi_us\":{},\"sumber_cuplikan\":\"{}\"}}"
         ),
         SCHEMA_VERSION,
@@ -98,6 +98,8 @@ pub fn susun_muatan_inferensi_p3(
         mode.as_str(),
         MODEL_ID,
         MODEL_SHA256,
+        nilai_pendamping_ppm,
+        nilai_etilena_ppm,
         gas_pendamping,
         nilai_pendamping_ppm,
         nilai_etilena_ppm,
@@ -351,6 +353,11 @@ mod tests {
         );
         assert!(j.contains("\"tugas\":\"regresi\""));
         assert!(j.contains("\"synthetic\":false"));
+        assert!(j.contains("\"gas_companion_ppm\":125.500"));
+        assert!(j.contains("\"ethylene_ppm\":3.250"));
+        assert!(j.contains("\"CO\":125.500"));
+        assert!(j.contains("\"etilena\":3.250"));
+        assert!(j.contains("\"latensi_inferensi_us\":420"));
 
         let h = susun_muatan_health(
             &mut p, "2026-12-22T10:30:01Z", true, 1600, ModeOperasi::Live,

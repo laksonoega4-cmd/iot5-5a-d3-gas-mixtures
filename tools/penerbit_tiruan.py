@@ -65,7 +65,12 @@ def bangun_inferensi_p3(
         "label": None,
         "label_idx": None,
         "skor": None,
-        "nilai": {"CO": round(co_ppm, 3), "etilena": round(et_ppm, 3)},
+        "nilai": {
+            "gas_companion_ppm": round(co_ppm, 3),
+            "ethylene_ppm": round(et_ppm, 3),
+            "CO": round(co_ppm, 3),
+            "etilena": round(et_ppm, 3),
+        },
         "nilai_satuan": "ppm",
         "latensi_inferensi_us": 420,
         "sumber_cuplikan": f"D3:ethylene_CO:sintetis_{urut:05d}",
