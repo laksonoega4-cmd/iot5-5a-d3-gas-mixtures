@@ -21,6 +21,7 @@ __pycache__/
 *.pyc
 .venv/
 firmware/target/
+*.bin
 
 # Berkas sementara kompilasi LaTeX
 dok/*.aux

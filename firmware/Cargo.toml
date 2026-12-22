@@ -6,15 +6,19 @@ description = "Firmware Embedded Rust (Jalur B: std di atas ESP-IDF) — Kelas 5
 
 [profile.release]
 opt-level = "s"
+codegen-units = 1
 
 [features]
 default = []
 # Aktifkan fitur ini saat kompilasi silang ke papan fisik ESP32-S3:
 espidf = ["dep:esp-idf-svc"]
+# Varian uji khusus M6 (JANGAN diunggah ke registri kampanye produksi):
+# - failtest_selftest: memicu kegagalan uji mandiri untuk menguji T-OTA-04 (SELF_TEST -> ROLLED_BACK)
+# - failtest_boot: memicu gagal boot/watchdog untuk menguji T-OTA-05 (boot_gagal_watchdog -> ROLLED_BACK)
+failtest_selftest = []
+failtest_boot = []
 
 [dependencies]
-# Versi 0.51 cocok dengan cache lokal esp-idf-svc-0.51.0 + esp-idf-sys-0.36.1.
-# Pada host (cargo test), fitur default=[] sehingga seluruh logika inti diuji tanpa perangkat keras.
 esp-idf-svc = { version = "0.51", optional = true, default-features = true }
 
 [build-dependencies]

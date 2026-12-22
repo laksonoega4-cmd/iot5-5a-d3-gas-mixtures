@@ -1,5 +1,6 @@
-//! Modul jaringan (Wi-Fi, SNTP, MQTT, LWT, TLS) untuk Jalur B (ESP-IDF).
-//! Kredensial disuntikkan saat build dari variabel lingkungan; TIDAK ADA rahasia di sumber kode.
+//! Modul jaringan (Wi-Fi 2,4 GHz, SNTP, MQTT, LWT, TLS) untuk Jalur B (ESP-IDF).
+//! Kredensial disuntikkan saat build dari variabel lingkungan (`firmware/.env`);
+//! TIDAK ADA kata sandi/token di dalam sumber kode maupun riwayat commit.
 
 pub struct KonfigJaringan {
     pub wifi_ssid: &'static str,
@@ -12,7 +13,6 @@ pub struct KonfigJaringan {
 }
 
 impl KonfigJaringan {
-    /// Membaca konfigurasi dari variabel lingkungan waktu kompilasi (tanpa kredensial tertanam).
     pub fn dari_env_kompilasi() -> Self {
         Self {
             wifi_ssid: option_env!("WIFI_SSID").unwrap_or("UNCONFIGURED_SSID"),
@@ -23,6 +23,10 @@ impl KonfigJaringan {
             tenant: option_env!("IOT5_TENANT").unwrap_or("d3-5a5c"),
             device_id: option_env!("IOT5_DEVICE_ID").unwrap_or("d3-5a-b01"),
         }
+    }
+
+    pub fn wifi_terkonfigurasi(&self) -> bool {
+        !self.wifi_ssid.is_empty() && self.wifi_ssid != "UNCONFIGURED_SSID"
     }
 
     pub fn awalan_topik(&self) -> String {
@@ -62,13 +66,84 @@ impl BackoffSambung {
     }
 }
 
+/// Mengubah timestamp UNIX detik menjadi string UTC ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`).
+/// Algoritma kalender sipil Howard Hinnant — deterministik, tanpa dependensi eksternal.
+pub fn format_unix_ke_iso8601(secs: u64) -> String {
+    let hari_total = (secs / 86400) as i64;
+    let sisa = secs % 86400;
+    let jam = sisa / 3600;
+    let menit = (sisa % 3600) / 60;
+    let detik = sisa % 60;
+
+    let z = hari_total + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let tahun = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        tahun, m, d, jam, menit, detik
+    )
+}
+
 #[cfg(feature = "espidf")]
 pub mod esp_transport {
-    //! Lapisan transport ESP-IDF (`esp-idf-svc`) untuk papan fisik ESP32-S3.
-    //! Mendaftarkan LWT pada `iot5/{tenant}/{device_id}/state/online` (QoS 1, retained),
-    //! menyinkronkan waktu via SNTP (memperbarui `ts_sync`), dan berlangganan `ota/offer` + `ota/chunk`.
-    use crate::jaringan::KonfigJaringan;
-    use esp_idf_svc::mqtt::client::{LwtConfiguration, MqttClientConfiguration};
+    //! Lapisan transport nyata ESP-IDF: Wi-Fi 2,4 GHz, SNTP (`ts_sync`), dan MQTT + LWT + TLS.
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use esp_idf_svc::eventloop::EspSystemEventLoop;
+    use esp_idf_svc::hal::modem::Modem;
+    use esp_idf_svc::mqtt::client::{LwtConfiguration, MqttClientConfiguration, QoS};
+    use esp_idf_svc::nvs::EspDefaultNvsPartition;
+    use esp_idf_svc::sys::{self, EspError};
+    use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
+
+    use crate::jaringan::{format_unix_ke_iso8601, KonfigJaringan};
+
+    /// Mengembalikan `(ts_iso8601_utc, ts_sync)` berdasarkan jam sistem ESP-IDF (SNTP).
+    /// Jika belum tersinkronisasi (< 2025-01-01), `ts_sync = false` sesuai aturan T-MQTT-05.
+    pub fn waktu_utc_sekarang() -> (String, bool) {
+        const EPOCH_2025: u64 = 1_735_689_600;
+        match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(dur) if dur.as_secs() >= EPOCH_2025 => (format_unix_ke_iso8601(dur.as_secs()), true),
+            _ => ("1970-01-01T00:00:00Z".to_string(), false),
+        }
+    }
+
+    pub fn sambung_wifi(
+        modem: Modem,
+        sys_loop: EspSystemEventLoop,
+        nvs: EspDefaultNvsPartition,
+        cfg: &KonfigJaringan,
+    ) -> Result<BlockingWifi<EspWifi<'static>>, EspError> {
+        let esp_wifi = EspWifi::new(modem, sys_loop.clone(), Some(nvs))?;
+        let mut wifi = BlockingWifi::wrap(esp_wifi, sys_loop)?;
+
+        let auth = if cfg.wifi_pass.is_empty() {
+            AuthMethod::None
+        } else {
+            AuthMethod::WPA2Personal
+        };
+
+        wifi.set_configuration(&Configuration::Client(ClientConfiguration {
+            ssid: cfg.wifi_ssid.try_into().unwrap_or_default(),
+            password: cfg.wifi_pass.try_into().unwrap_or_default(),
+            auth_method: auth,
+            ..Default::default()
+        }))?;
+
+        wifi.start()?;
+        println!("[wifi] Menyambung ke SSID '{}' (2,4 GHz)...", cfg.wifi_ssid);
+        wifi.connect()?;
+        wifi.wait_netif_up()?;
+        println!("[wifi] Tersambung! IP: {:?}", wifi.wifi().sta_netif().get_ip_info());
+        Ok(wifi)
+    }
 
     pub fn bangun_konfig_mqtt<'a>(
         cfg: &'a KonfigJaringan,
@@ -77,11 +152,14 @@ pub mod esp_transport {
     ) -> MqttClientConfiguration<'a> {
         let mut mqtt_cfg = MqttClientConfiguration {
             client_id: Some(cfg.device_id),
-            keep_alive_interval: Some(std::time::Duration::from_secs(30)),
+            keep_alive_interval: Some(Duration::from_secs(30)),
+            reconnect_timeout: Some(Duration::from_secs(5)),
+            buffer_size: 4096,
+            out_buffer_size: 4096,
             lwt: Some(LwtConfiguration {
                 topic: lwt_topik,
                 payload: lwt_muatan,
-                qos: esp_idf_svc::mqtt::client::QoS::AtLeastOnce,
+                qos: QoS::AtLeastOnce,
                 retain: true,
             }),
             ..Default::default()
@@ -90,7 +168,24 @@ pub mod esp_transport {
             mqtt_cfg.username = Some(cfg.mqtt_user);
             mqtt_cfg.password = Some(cfg.mqtt_pass);
         }
+        if cfg.mqtt_uri.starts_with("mqtts://") {
+            mqtt_cfg.crt_bundle_attach = Some(sys::esp_crt_bundle_attach);
+        }
         mqtt_cfg
+    }
+
+    pub fn heap_bebas_byte() -> u32 {
+        unsafe { sys::esp_get_free_heap_size() }
+    }
+
+    pub fn rssi_wifi_dbm() -> i32 {
+        let mut ap: sys::wifi_ap_record_t = unsafe { core::mem::zeroed() };
+        let err = unsafe { sys::esp_wifi_sta_get_ap_info(&mut ap) };
+        if err == sys::ESP_OK {
+            ap.rssi as i32
+        } else {
+            -99
+        }
     }
 }
 
@@ -99,9 +194,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uji_backoff_dan_topik() {
+    fn uji_backoff_topik_dan_iso8601() {
         let cfg = KonfigJaringan::dari_env_kompilasi();
         assert_eq!(cfg.topik_lwt(), "iot5/d3-5a5c/d3-5a-b01/state/online");
+        assert!(!cfg.wifi_terkonfigurasi());
+        assert_eq!(format_unix_ke_iso8601(1_735_689_600), "2025-01-01T00:00:00Z");
         let mut bo = BackoffSambung::baru(1000, 60_000);
         assert_eq!(bo.jeda_berikutnya_ms(), 1000);
         assert_eq!(bo.jeda_berikutnya_ms(), 2000);

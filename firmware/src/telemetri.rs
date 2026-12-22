@@ -6,7 +6,16 @@ use crate::model::{MODEL_ID, MODEL_SHA256};
 use crate::ota::OtaStatusPayload;
 
 pub const SCHEMA_VERSION: &str = "1.0";
-pub const FW_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const FW_VERSION: &str = match option_env!("IOT5_FW_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+pub fn fw_version_code() -> u32 {
+    option_env!("IOT5_FW_VERSION_CODE")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(1)
+}
 
 /// Pembatas laju sederhana berbasis waktu monoton (milidetik).
 pub struct PembatasLaju {

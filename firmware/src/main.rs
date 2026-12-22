@@ -17,27 +17,27 @@ use inferensi::jalankan_uji_acuan;
 use inferensi::ukur_latensi_inferensi;
 use jaringan::KonfigJaringan;
 use model::{MODEL_ID, PENYANGGA_KERJA_BYTE, UKURAN_BOBOT_BYTE};
-#[cfg(not(feature = "espidf"))]
-use telemetri::PembatasLaju;
-use telemetri::{susun_muatan_inferensi_p3, PenghitungPesan};
+use telemetri::{susun_muatan_inferensi_p3, PembatasLaju, PenghitungPesan};
 
 #[cfg(feature = "espidf")]
-fn jalankan_mode_papan_esp32s3(cfg_net: &KonfigJaringan) {
+fn uptime_ms_sekarang() -> u64 {
+    (unsafe { esp_idf_svc::sys::esp_timer_get_time() } as u64) / 1000
+}
+
+#[cfg(feature = "espidf")]
+fn jalankan_uji_serial_m4(cfg_net: &KonfigJaringan) {
     use esp_idf_svc::hal::delay::FreeRtos;
     use std::io::Write;
     use vektor_acuan::{KELUARAN_ACUAN_F32, KELUARAN_ACUAN_INT8, TARGET_ACUAN_PPM, VEKTOR_UJI};
 
-    // Beri jeda singkat agar monitor serial PC siap menangkap seluruh baris
     FreeRtos::delay_ms(1200);
-
-    let cpu_mhz = 240u32; // Ditetapkan via sdkconfig.defaults (CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y)
+    let cpu_mhz = 240u32;
     println!("===MULAI_UJI_PAPAN_ESP32S3===");
     println!(
         "[papan] chip=ESP32-S3-rev0.2 | flash=16MB | cpu_mhz={} | cache=warm | device={} | model={} | bobot={} B | penyangga={} B",
         cpu_mhz, cfg_net.device_id, MODEL_ID, UKURAN_BOBOT_BYTE, PENYANGGA_KERJA_BYTE
     );
 
-    // 1. Uji 100 vektor acuan secara streaming (hemat RAM & stack, tanpa Wi-Fi — Bagian 7.4)
     println!("===BEGIN_UJI_ACUAN===");
     println!("indeks,rust_p,rust_e,py_int8_p,py_int8_e,py_f32_p,py_f32_e,selisih_f32_p,selisih_f32_e");
     let mut maks_int8_p = 0.0_f32;
@@ -66,15 +66,8 @@ fn jalankan_mode_papan_esp32s3(cfg_net: &KonfigJaringan) {
 
         println!(
             "{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6}",
-            i,
-            keluaran[0],
-            keluaran[1],
-            acuan_int8[0],
-            acuan_int8[1],
-            acuan_f32[0],
-            acuan_f32[1],
-            d_f32_p,
-            d_f32_e
+            i, keluaran[0], keluaran[1], acuan_int8[0], acuan_int8[1],
+            acuan_f32[0], acuan_f32[1], d_f32_p, d_f32_e
         );
         if i % 10 == 9 {
             let _ = std::io::stdout().flush();
@@ -86,17 +79,10 @@ fn jalankan_mode_papan_esp32s3(cfg_net: &KonfigJaringan) {
     let lulus = maks_f32_p <= 5.0 && maks_f32_e <= 0.5;
     println!(
         "[papan_acuan] n={} | maks_vs_f32=({:.4}, {:.4}) ppm | maks_vs_int8=({:.6}, {:.6}) ppm | rata_vs_f32=({:.4}, {:.4}) ppm | lulus={}",
-        VEKTOR_UJI.len(),
-        maks_f32_p,
-        maks_f32_e,
-        maks_int8_p,
-        maks_int8_e,
-        sum_f32_p / n,
-        sum_f32_e / n,
-        lulus
+        VEKTOR_UJI.len(), maks_f32_p, maks_f32_e, maks_int8_p, maks_int8_e,
+        sum_f32_p / n, sum_f32_e / n, lulus
     );
 
-    // 2. Pengukuran waktu inferensi >= 1000 pengulangan (Bagian 7.5 — 160 MHz, warm cache)
     let (med_us, p95_us, maks_us, latensi) = ukur_latensi_inferensi(1000);
     println!(
         "[papan_latensi] n=1000 | cpu_mhz={} | cache=warm | median={} us | p95={} us | maks={} us",
@@ -113,7 +99,6 @@ fn jalankan_mode_papan_esp32s3(cfg_net: &KonfigJaringan) {
     }
     println!("===END_WAKTU_INFERENSI===");
 
-    // 3. Mode replay atas 100 cuplikan berlabel D3 (Bagian 8.2)
     println!("===BEGIN_REPLAY_HASIL===");
     println!("indeks,acuan_co_ppm,pred_co_ppm,acuan_etilena_ppm,pred_etilena_ppm,waktu_us,mode,synthetic");
     let mut penghitung = PenghitungPesan::baru(cfg_net.device_id);
@@ -122,22 +107,11 @@ fn jalankan_mode_papan_esp32s3(cfg_net: &KonfigJaringan) {
         let y = inferensi::inferensi(masukan);
         let dt = (unsafe { esp_idf_svc::sys::esp_timer_get_time() as u64 }).saturating_sub(t0);
         let acuan = TARGET_ACUAN_PPM[i];
-        println!(
-            "{},{:.4},{:.4},{:.4},{:.4},{},replay,false",
-            i, acuan[0], y[0], acuan[1], y[1], dt
-        );
+        println!("{},{:.4},{:.4},{:.4},{:.4},{},replay,false", i, acuan[0], y[0], acuan[1], y[1], dt);
         if i == 0 {
             let msg = susun_muatan_inferensi_p3(
-                &mut penghitung,
-                "1970-01-01T00:00:00Z",
-                false,
-                2000,
-                ModeOperasi::Replay,
-                "CO",
-                y[0],
-                y[1],
-                dt,
-                "D3:ethylene_CO:vektor0",
+                &mut penghitung, "1970-01-01T00:00:00Z", false, uptime_ms_sekarang(),
+                ModeOperasi::Replay, "CO", y[0], y[1], dt, "D3:ethylene_CO:vektor0",
             );
             println!("[papan_mqtt_contoh] {}", msg);
         }
@@ -149,14 +123,386 @@ fn jalankan_mode_papan_esp32s3(cfg_net: &KonfigJaringan) {
     println!("===END_REPLAY_HASIL===");
     println!("===SELESAI_UJI_PAPAN_ESP32S3===");
     let _ = std::io::stdout().flush();
-
     let _ = ota::esp_ota_slot::tandai_app_valid();
+}
 
-    let mut detik: u64 = 0;
+#[cfg(feature = "espidf")]
+enum PesanMasukMqtt {
+    Tersambung,
+    Terputus,
+    OtaOffer(String),
+    OtaChunk(String),
+}
+
+#[cfg(feature = "espidf")]
+fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
+    use std::sync::mpsc;
+
+    use esp_idf_svc::eventloop::EspSystemEventLoop;
+    use esp_idf_svc::hal::delay::FreeRtos;
+    use esp_idf_svc::hal::peripherals::Peripherals;
+    use esp_idf_svc::mqtt::client::{Details, EspMqttClient, EventPayload, QoS};
+    use esp_idf_svc::nvs::EspDefaultNvsPartition;
+    use esp_idf_svc::sntp::EspSntp;
+
+    use jaringan::esp_transport::{bangun_konfig_mqtt, heap_bebas_byte, rssi_wifi_dbm, sambung_wifi, waktu_utc_sekarang};
+    use ota::esp_ota_slot::{cek_status_boot_ota, picu_rollback_dan_reboot, reboot_sekarang, SlotEspIdfOta, StatusBootOta};
+    use ota::{decode_base64, KlienOta, ManifesOta, OtaState, PotonganOta};
+    use telemetri::{
+        fw_version_code, susun_muatan_alarm, susun_muatan_health, susun_muatan_ota_ack,
+        susun_muatan_ota_status, susun_muatan_raw, susun_muatan_state_online, FW_VERSION,
+    };
+    use vektor_acuan::VEKTOR_UJI;
+
+    // Skenario T-OTA-05 (-failtest): sengaja memicu kegagalan boot sebelum mark_app_valid
+    // sehingga bootloader ESP-IDF melakukan rollback otomatis ke slot lama.
+    #[cfg(feature = "failtest_boot")]
+    {
+        println!("[ota:failtest_boot] Skenario T-OTA-05 aktif -> memicu panic/reboot sebelum konfirmasi!");
+        FreeRtos::delay_ms(1000);
+        panic!("T-OTA-05 failtest_boot: simulasi kegagalan boot");
+    }
+
+    let peripherals = Peripherals::take().expect("Peripherals::take gagal");
+    let sys_loop = EspSystemEventLoop::take().expect("EspSystemEventLoop::take gagal");
+    let nvs = EspDefaultNvsPartition::take().expect("EspDefaultNvsPartition::take gagal");
+
+    let slot_esp = SlotEspIdfOta::baru().expect("Partisi OTA A/B tidak ditemukan");
+    let slot_aktif_str = slot_esp.slot_aktif;
+    let slot_sasaran_str = slot_esp.slot_sasaran;
+    let status_boot = cek_status_boot_ota();
+    println!(
+        "[papan] fw={} (code={}) | slot_aktif={} -> sasaran={} | status_boot={:?}",
+        FW_VERSION,
+        fw_version_code(),
+        slot_aktif_str,
+        slot_sasaran_str,
+        status_boot
+    );
+
+    let _wifi = match sambung_wifi(peripherals.modem, sys_loop, nvs, cfg_net) {
+        Ok(w) => w,
+        Err(e) => {
+            println!("[wifi] GAGAL tersambung: {:?}", e);
+            if status_boot == StatusBootOta::PendingVerify {
+                println!("[ota] Gagal Wi-Fi saat SELF_TEST -> memicu rollback!");
+                picu_rollback_dan_reboot();
+            }
+            loop {
+                FreeRtos::delay_ms(5000);
+            }
+        }
+    };
+
+    let _sntp = EspSntp::new_default().ok();
+    let prefix = cfg_net.awalan_topik();
+    let topik_state = format!("{}/state/online", prefix);
+    let topik_inf = format!("{}/telemetry/inference", prefix);
+    let topik_raw = format!("{}/telemetry/raw", prefix);
+    let topik_health = format!("{}/telemetry/health", prefix);
+    let topik_alarm = format!("{}/event/alarm", prefix);
+    let topik_ota_status = format!("{}/ota/status", prefix);
+    let topik_ota_ack = format!("{}/ota/ack", prefix);
+    let topik_ota_offer = format!("{}/ota/offer", prefix);
+    let topik_ota_chunk = format!("{}/ota/chunk", prefix);
+
+    let mut penghitung = PenghitungPesan::baru(cfg_net.device_id);
+    let lwt_json = susun_muatan_state_online(
+        &mut penghitung,
+        "1970-01-01T00:00:00Z",
+        false,
+        0,
+        ModeOperasi::Replay,
+        "offline",
+        "will",
+        slot_aktif_str,
+    );
+    let mqtt_cfg = bangun_konfig_mqtt(cfg_net, &topik_state, lwt_json.as_bytes());
+
+    let (tx, rx) = mpsc::channel::<PesanMasukMqtt>();
+    let offer_match = topik_ota_offer.clone();
+    let chunk_match = topik_ota_chunk.clone();
+
+    let mut frag_topik = String::new();
+    let mut frag_buf: Vec<u8> = Vec::new();
+
+    let mut mqtt = EspMqttClient::new_cb(cfg_net.mqtt_uri, &mqtt_cfg, move |event| {
+        match event.payload() {
+            EventPayload::Connected(_) => {
+                let _ = tx.send(PesanMasukMqtt::Tersambung);
+            }
+            EventPayload::Disconnected => {
+                let _ = tx.send(PesanMasukMqtt::Terputus);
+            }
+            EventPayload::Received { topic, data, details, .. } => {
+                let lengkap_opt: Option<(String, Vec<u8>)> = match details {
+                    Details::Complete => {
+                        topic.map(|t| (t.to_string(), data.to_vec()))
+                    }
+                    Details::InitialChunk(_) => {
+                        frag_topik = topic.unwrap_or("").to_string();
+                        frag_buf.clear();
+                        frag_buf.extend_from_slice(data);
+                        None
+                    }
+                    Details::SubsequentChunk(sub) => {
+                        frag_buf.extend_from_slice(data);
+                        if sub.current_data_offset + data.len() >= sub.total_data_size {
+                            Some((frag_topik.clone(), std::mem::take(&mut frag_buf)))
+                        } else {
+                            None
+                        }
+                    }
+                };
+
+                if let Some((t, bytes)) = lengkap_opt {
+                    if let Ok(teks) = String::from_utf8(bytes) {
+                        if t == offer_match {
+                            let _ = tx.send(PesanMasukMqtt::OtaOffer(teks));
+                        } else if t == chunk_match {
+                            let _ = tx.send(PesanMasukMqtt::OtaChunk(teks));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    })
+    .expect("EspMqttClient::new_cb gagal");
+
+    let mut klien_ota = KlienOta::dengan_slot(
+        cfg_net.device_id,
+        FW_VERSION,
+        fw_version_code(),
+        slot_aktif_str,
+        slot_sasaran_str,
+        slot_esp,
+    );
+
+    let mut lim_inf = PembatasLaju::baru(1000);       // maks 1/detik
+    let mut lim_raw = PembatasLaju::baru(1000);       // dibatasi 1/detik (<= 10/detik kontrak)
+    let mut lim_health = PembatasLaju::baru(60_000);  // maks 1/menit
+    let mut lim_alarm = PembatasLaju::baru(10_000);   // jeda min 10 detik
+
+    let mut mqtt_terhubung = false;
+    let mut reconnect_count: u32 = 0;
+    let mut publish_gagal_count: u32 = 0;
+    let mut self_test_selesai = false;
+    let mut idx_replay: usize = 0;
+
+    let terbit_status_ota_baru = |client: &mut EspMqttClient<'_>,
+                                      klien: &mut KlienOta<SlotEspIdfOta>,
+                                      cnt: &mut PenghitungPesan,
+                                      gagal: &mut u32| {
+        let daftar = klien.ambil_log_baru();
+        for st in daftar {
+            let (ts, sync) = waktu_utc_sekarang();
+            let payload = susun_muatan_ota_status(
+                cnt,
+                &ts,
+                sync,
+                uptime_ms_sekarang(),
+                ModeOperasi::Replay,
+                &st,
+            );
+            println!("[ota/status] {} -> {} (alasan={:?})", st.state_sebelumnya.as_str(), st.state.as_str(), st.alasan);
+            if client.enqueue(&topik_ota_status, QoS::AtLeastOnce, false, payload.as_bytes()).is_err() {
+                *gagal += 1;
+            }
+        }
+    };
+
     loop {
-        FreeRtos::delay_ms(5000);
-        detik += 5;
-        println!("[papan_heartbeat] uptime_s={} | status=IDLE | model={}", detik, MODEL_ID);
+        while let Ok(ev) = rx.try_recv() {
+            match ev {
+                PesanMasukMqtt::Tersambung => {
+                    mqtt_terhubung = true;
+                    println!("[mqtt] Tersambung ke {}", cfg_net.mqtt_uri);
+                    let _ = mqtt.subscribe(&topik_ota_offer, QoS::AtLeastOnce);
+                    let _ = mqtt.subscribe(&topik_ota_chunk, QoS::AtLeastOnce);
+
+                    let (ts, sync) = waktu_utc_sekarang();
+                    let online = susun_muatan_state_online(
+                        &mut penghitung,
+                        &ts,
+                        sync,
+                        uptime_ms_sekarang(),
+                        ModeOperasi::Replay,
+                        "online",
+                        "boot",
+                        &klien_ota.slot_aktif,
+                    );
+                    let _ = mqtt.enqueue(&topik_state, QoS::AtLeastOnce, true, online.as_bytes());
+
+                    if !self_test_selesai {
+                        self_test_selesai = true;
+                        match status_boot {
+                            StatusBootOta::PendingVerify => {
+                                let simulasi_gagal = cfg!(feature = "failtest_selftest");
+                                let adc_hasil = if simulasi_gagal { None } else { Some([1000, 1000, 1000, 1000]) };
+                                let hasil = klien_ota.jalankan_self_test(
+                                    uptime_ms_sekarang(),
+                                    adc_hasil,
+                                    !simulasi_gagal,
+                                    false,
+                                );
+                                terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+                                if hasil == OtaState::RolledBack {
+                                    println!("[ota] SELF_TEST gagal -> memberi jeda kirim ROLLED_BACK lalu rollback!");
+                                    FreeRtos::delay_ms(1500);
+                                    picu_rollback_dan_reboot();
+                                }
+                            }
+                            StatusBootOta::PulihDariRollback => {
+                                klien_ota.catat_transisi_eksternal(OtaState::RolledBack, Some("boot_gagal_watchdog"));
+                                klien_ota.catat_transisi_eksternal(OtaState::Confirmed, Some("rollback_selesai"));
+                                klien_ota.catat_transisi_eksternal(OtaState::Idle, Some("kampanye_dibatalkan"));
+                                terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+                            }
+                            StatusBootOta::Normal => {
+                                klien_ota.catat_transisi_eksternal(OtaState::Idle, None);
+                                terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+                            }
+                        }
+                    }
+                }
+                PesanMasukMqtt::Terputus => {
+                    mqtt_terhubung = false;
+                    reconnect_count += 1;
+                    println!("[mqtt] Terputus (reconnect_count={})", reconnect_count);
+                }
+                PesanMasukMqtt::OtaOffer(teks) => {
+                    println!("[mqtt] Menerima ota/offer ({} byte)", teks.len());
+                    match ManifesOta::dari_json(&teks) {
+                        Some(manifes) => {
+                            let _ = klien_ota.terima_manifes(manifes, uptime_ms_sekarang());
+                        }
+                        None => {
+                            klien_ota.catat_transisi_eksternal(OtaState::Offered, None);
+                            klien_ota.catat_transisi_eksternal(OtaState::Failed, Some("manifes_tidak_sah"));
+                            klien_ota.catat_transisi_eksternal(OtaState::Idle, Some("kampanye_dibatalkan"));
+                        }
+                    }
+                    terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+                }
+                PesanMasukMqtt::OtaChunk(teks) => {
+                    if let Some(chunk) = PotonganOta::dari_json(&teks) {
+                        let (diterima, hash_cocok) = match decode_base64(&chunk.data_b64) {
+                            Some(biner) => klien_ota.terima_potongan(
+                                &chunk.campaign_id,
+                                chunk.seq,
+                                &biner,
+                                &chunk.chunk_sha256,
+                            ),
+                            None => (false, false),
+                        };
+                        let (ts, sync) = waktu_utc_sekarang();
+                        let ack = susun_muatan_ota_ack(
+                            &mut penghitung,
+                            &ts,
+                            sync,
+                            uptime_ms_sekarang(),
+                            ModeOperasi::Replay,
+                            &chunk.campaign_id,
+                            chunk.seq,
+                            diterima,
+                            hash_cocok,
+                        );
+                        let _ = mqtt.enqueue(&topik_ota_ack, QoS::AtLeastOnce, false, ack.as_bytes());
+                        terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+
+                        if klien_ota.state == OtaState::Rebooting {
+                            println!("[ota] READY_TO_BOOT -> REBOOTING! Restart ESP32-S3 dalam 1,5 detik...");
+                            FreeRtos::delay_ms(1500);
+                            reboot_sekarang();
+                        }
+                    }
+                }
+            }
+        }
+
+        let now_ms = uptime_ms_sekarang();
+        klien_ota.periksa_timeout_unduh(now_ms);
+        if mqtt_terhubung {
+            terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
+
+            // Tetap layani telemetri selama tidak sedang sibuk menulis chunk OTA
+            if klien_ota.state == OtaState::Idle && lim_inf.boleh_terbit(now_ms) {
+                let masukan = &VEKTOR_UJI[idx_replay];
+                let t0 = unsafe { esp_idf_svc::sys::esp_timer_get_time() as u64 };
+                let y = inferensi::inferensi(masukan);
+                let dt_us = (unsafe { esp_idf_svc::sys::esp_timer_get_time() as u64 }).saturating_sub(t0);
+                let (ts, sync) = waktu_utc_sekarang();
+                let sumber = format!("D3:ethylene_CO:vektor{:03}", idx_replay);
+                let msg = susun_muatan_inferensi_p3(
+                    &mut penghitung,
+                    &ts,
+                    sync,
+                    now_ms,
+                    ModeOperasi::Replay,
+                    "CO",
+                    y[0],
+                    y[1],
+                    dt_us,
+                    &sumber,
+                );
+                if mqtt.enqueue(&topik_inf, QoS::AtLeastOnce, false, msg.as_bytes()).is_err() {
+                    publish_gagal_count += 1;
+                }
+
+                if y[0] > 300.0 && lim_alarm.boleh_terbit(now_ms) {
+                    let alarm = susun_muatan_alarm(
+                        &mut penghitung,
+                        &ts,
+                        sync,
+                        now_ms,
+                        ModeOperasi::Replay,
+                        "konsentrasi_tinggi",
+                        "peringatan",
+                        y[0],
+                        300.0,
+                        "Prediksi CO mode replay melampaui ambang 300 ppm",
+                    );
+                    let _ = mqtt.enqueue(&topik_alarm, QoS::AtLeastOnce, false, alarm.as_bytes());
+                }
+
+                idx_replay = (idx_replay + 1) % VEKTOR_UJI.len();
+            }
+
+            if klien_ota.state == OtaState::Idle && lim_raw.boleh_terbit(now_ms) {
+                let (ts, sync) = waktu_utc_sekarang();
+                let raw = susun_muatan_raw(
+                    &mut penghitung,
+                    &ts,
+                    sync,
+                    now_ms,
+                    ModeOperasi::Replay,
+                    &[0; 16],
+                    &[10.0; 16],
+                );
+                let _ = mqtt.enqueue(&topik_raw, QoS::AtMostOnce, false, raw.as_bytes());
+            }
+
+            if lim_health.boleh_terbit(now_ms) {
+                let (ts, sync) = waktu_utc_sekarang();
+                let health = susun_muatan_health(
+                    &mut penghitung,
+                    &ts,
+                    sync,
+                    now_ms,
+                    ModeOperasi::Replay,
+                    heap_bebas_byte(),
+                    rssi_wifi_dbm(),
+                    reconnect_count,
+                    publish_gagal_count,
+                    "boot",
+                    &klien_ota.slot_aktif,
+                );
+                let _ = mqtt.enqueue(&topik_health, QoS::AtLeastOnce, false, health.as_bytes());
+            }
+        }
+
+        FreeRtos::delay_ms(50);
     }
 }
 
@@ -164,15 +510,24 @@ fn main() {
     #[cfg(feature = "espidf")]
     {
         esp_idf_svc::sys::link_patches();
-        println!("[papan] app_main aktif, memulai thread uji 16KB stack...");
+        println!("[papan] app_main aktif, memulai thread 16KB stack...");
         let handle = std::thread::Builder::new()
-            .name("uji_papan".into())
+            .name("iot5_utama".into())
             .stack_size(16 * 1024)
             .spawn(|| {
                 let cfg_net = KonfigJaringan::dari_env_kompilasi();
-                jalankan_mode_papan_esp32s3(&cfg_net);
+                if cfg_net.wifi_terkonfigurasi() {
+                    println!("[papan] WIFI_SSID terdeteksi -> menjalankan mode M5/M6 (Wi-Fi + MQTT + OTA A/B)");
+                    jalankan_mode_mqtt_ota_esp32s3(&cfg_net);
+                } else {
+                    println!("[papan] WIFI_SSID belum diset -> menjalankan mode M4 (uji serial 100 vektor + latensi + replay)");
+                    jalankan_uji_serial_m4(&cfg_net);
+                    loop {
+                        esp_idf_svc::hal::delay::FreeRtos::delay_ms(5000);
+                    }
+                }
             })
-            .expect("gagal membuat thread uji_papan");
+            .expect("gagal membuat thread iot5_utama");
         let _ = handle.join();
         return;
     }

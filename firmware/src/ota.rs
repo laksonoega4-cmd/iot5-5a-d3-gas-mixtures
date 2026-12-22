@@ -1,5 +1,6 @@
 //! Modul klien OTA: mesin keadaan 10 status (Gambar 10.1), pemeriksaan manifes (Tabel B.1),
-//! penulisan potongan idempoten ke slot pasif (B.2), 3 uji mandiri (B.4), dan rollback.
+//! parser JSON & Base64 murni Rust, SHA-256 streaming (FIPS 180-4), penulisan potongan idempoten
+//! ke slot flash pasif (B.2), 3 uji mandiri (B.4), dan rollback ESP-IDF.
 
 use crate::akuisisi::baca_adc_live_terkendali;
 use crate::inferensi::inferensi;
@@ -54,6 +55,17 @@ pub struct ManifesOta {
 }
 
 #[derive(Debug, Clone)]
+pub struct PotonganOta {
+    pub schema_version: String,
+    pub campaign_id: String,
+    pub device_id: String,
+    pub seq: usize,
+    pub total: usize,
+    pub data_b64: String,
+    pub chunk_sha256: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct OtaStatusPayload {
     pub campaign_id: String,
     pub state: OtaState,
@@ -67,18 +79,145 @@ pub struct OtaStatusPayload {
     pub slot_sasaran: String,
 }
 
-/// Abstraksi penyimpanan slot pasif agar logika OTA teruji di host maupun ESP-IDF.
+/// Ekstraktor nilai JSON ringan (tanpa dependensi eksternal) untuk muatan datar ota/offer & ota/chunk.
+fn json_cari_nilai<'a>(json: &'a str, kunci: &str) -> Option<&'a str> {
+    let pola = format!("\"{}\"", kunci);
+    let mut pos = 0;
+    while let Some(idx) = json[pos..].find(&pola) {
+        let setelah_kunci = pos + idx + pola.len();
+        let sisa = json[setelah_kunci..].trim_start();
+        if let Some(setelah_titik2) = sisa.strip_prefix(':') {
+            return Some(setelah_titik2.trim_start());
+        }
+        pos = setelah_kunci;
+    }
+    None
+}
+
+fn json_string(json: &str, kunci: &str) -> Option<String> {
+    let v = json_cari_nilai(json, kunci)?;
+    let isi = v.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut esc = false;
+    for ch in isi.chars() {
+        if esc {
+            out.push(ch);
+            esc = false;
+        } else if ch == '\\' {
+            esc = true;
+        } else if ch == '"' {
+            return Some(out);
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
+fn json_u64(json: &str, kunci: &str) -> Option<u64> {
+    let v = json_cari_nilai(json, kunci)?;
+    let token: String = v.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if token.is_empty() {
+        return None;
+    }
+    token.parse::<u64>().ok()
+}
+
+fn json_bool(json: &str, kunci: &str) -> Option<bool> {
+    let v = json_cari_nilai(json, kunci)?;
+    if v.starts_with("true") {
+        Some(true)
+    } else if v.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+impl ManifesOta {
+    /// Mengurai JSON manifes pada topik `ota/offer` (Lampiran B.1).
+    pub fn dari_json(json: &str) -> Option<Self> {
+        Some(Self {
+            schema_version: json_string(json, "schema_version")?,
+            campaign_id: json_string(json, "campaign_id")?,
+            device_id: json_string(json, "device_id")?,
+            fw_version: json_string(json, "fw_version")?,
+            fw_version_code: json_u64(json, "fw_version_code")? as u32,
+            fw_sha256: json_string(json, "fw_sha256")?.to_ascii_lowercase(),
+            fw_size_byte: json_u64(json, "fw_size_byte")? as usize,
+            chunk_size_byte: json_u64(json, "chunk_size_byte")? as usize,
+            chunk_count: json_u64(json, "chunk_count")? as usize,
+            min_fw_version_code: json_u64(json, "min_fw_version_code").unwrap_or(0) as u32,
+            allow_downgrade: json_bool(json, "allow_downgrade").unwrap_or(false),
+            timeout_unduh_s: json_u64(json, "timeout_unduh_s").unwrap_or(180),
+            timeout_self_test_s: json_u64(json, "timeout_self_test_s").unwrap_or(45),
+        })
+    }
+}
+
+impl PotonganOta {
+    /// Mengurai JSON potongan pada topik `ota/chunk` (Lampiran B.2).
+    pub fn dari_json(json: &str) -> Option<Self> {
+        Some(Self {
+            schema_version: json_string(json, "schema_version")?,
+            campaign_id: json_string(json, "campaign_id")?,
+            device_id: json_string(json, "device_id")?,
+            seq: json_u64(json, "seq")? as usize,
+            total: json_u64(json, "total")? as usize,
+            data_b64: json_string(json, "data")?,
+            chunk_sha256: json_string(json, "chunk_sha256")?.to_ascii_lowercase(),
+        })
+    }
+}
+
+/// Decoder Base64 standar (RFC 4648) murni Rust tanpa crate eksternal.
+pub fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for quad in clean.chunks_exact(4) {
+        let a = val(quad[0])?;
+        let b = val(quad[1])?;
+        out.push((a << 2) | (b >> 4));
+        if quad[2] != b'=' {
+            let c = val(quad[2])?;
+            out.push((b << 4) | (c >> 2));
+            if quad[3] != b'=' {
+                let d = val(quad[3])?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Abstraksi penyimpanan slot pasif agar logika OTA teruji identik di host maupun flash ESP32-S3.
 pub trait PenyimpananSlot {
     fn kapasitas_slot_byte(&self) -> usize;
     fn hapus_slot_pasif(&mut self, ukuran_byte: usize) -> Result<(), &'static str>;
     fn tulis_pada_offset(&mut self, offset: usize, data: &[u8]) -> Result<(), &'static str>;
-    fn baca_seluruh(&self, ukuran_byte: usize) -> Vec<u8>;
+    fn sha256_slot(&self, ukuran_byte: usize) -> Result<String, &'static str>;
     fn tandai_siap_boot(&mut self) -> Result<(), &'static str>;
     fn konfirmasi_slot_baru(&mut self) -> Result<(), &'static str>;
     fn pulihkan_slot_lama(&mut self) -> Result<(), &'static str>;
 }
 
-/// Implementasi slot memori RAM untuk uji unit & simulasi deterministik di host.
+/// Implementasi slot memori RAM untuk pengujian deterministik di host (`cargo test`).
 pub struct SlotMemoriSimulasi {
     pub kapasitas: usize,
     pub buffer_pasif: Vec<u8>,
@@ -121,8 +260,9 @@ impl PenyimpananSlot for SlotMemoriSimulasi {
         Ok(())
     }
 
-    fn baca_seluruh(&self, ukuran_byte: usize) -> Vec<u8> {
-        self.buffer_pasif[..ukuran_byte.min(self.buffer_pasif.len())].to_vec()
+    fn sha256_slot(&self, ukuran_byte: usize) -> Result<String, &'static str> {
+        let len = ukuran_byte.min(self.buffer_pasif.len());
+        Ok(sha256_hex(&self.buffer_pasif[..len]))
     }
 
     fn tandai_siap_boot(&mut self) -> Result<(), &'static str> {
@@ -145,10 +285,151 @@ impl PenyimpananSlot for SlotMemoriSimulasi {
 
 #[cfg(feature = "espidf")]
 pub mod esp_ota_slot {
-    //! Adaptor partisi OTA A/B ESP-IDF (`esp_ota_begin`, `esp_ota_write_with_offset`,
-    //! `esp_ota_set_boot_partition`, `esp_ota_mark_app_valid_cancel_rollback`, dan rollback).
-    //! Memerlukan `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` pada `sdkconfig.defaults`.
+    //! Implementasi nyata partisi flash OTA dual-slot A/B pada ESP32-S3 via API C ESP-IDF.
+    //! Menggunakan `esp_partition_erase_range` + `esp_partition_write` pada offset `seq * chunk_size_byte`
+    //! agar penulisan 100% idempoten (T-OTA-07), diikuti verifikasi SHA-256 streaming sebelum boot.
+    use super::{PenyimpananSlot, Sha256Hasher};
     use esp_idf_svc::sys;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum StatusBootOta {
+        Normal,
+        PendingVerify,
+        PulihDariRollback,
+    }
+
+    pub struct SlotEspIdfOta {
+        partisi_pasif: *const sys::esp_partition_t,
+        kapasitas: usize,
+        pub slot_aktif: &'static str,
+        pub slot_sasaran: &'static str,
+    }
+
+    // SAFETY: pointer esp_partition_t dari ESP-IDF bersifat statis & read-only sepanjang umur firmware.
+    unsafe impl Send for SlotEspIdfOta {}
+
+    impl SlotEspIdfOta {
+        pub fn baru() -> Result<Self, &'static str> {
+            let aktif = unsafe { sys::esp_ota_get_running_partition() };
+            let pasif = unsafe { sys::esp_ota_get_next_update_partition(std::ptr::null()) };
+            if aktif.is_null() || pasif.is_null() {
+                return Err("partisi_ota_tidak_ditemukan");
+            }
+            let (slot_aktif, slot_sasaran) = unsafe {
+                if (*aktif).subtype == sys::esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_APP_OTA_0 {
+                    ("A", "B")
+                } else {
+                    ("B", "A")
+                }
+            };
+            let kapasitas = unsafe { (*pasif).size as usize };
+            Ok(Self {
+                partisi_pasif: pasif,
+                kapasitas,
+                slot_aktif,
+                slot_sasaran,
+            })
+        }
+    }
+
+    impl PenyimpananSlot for SlotEspIdfOta {
+        fn kapasitas_slot_byte(&self) -> usize {
+            self.kapasitas
+        }
+
+        fn hapus_slot_pasif(&mut self, ukuran_byte: usize) -> Result<(), &'static str> {
+            if ukuran_byte > self.kapasitas {
+                return Err("ukuran_melebihi_slot");
+            }
+            // Bulatkan ke batas sektor flash 4096 byte
+            let aligned = ((ukuran_byte + 4095) / 4096) * 4096;
+            let err = unsafe { sys::esp_partition_erase_range(self.partisi_pasif, 0, aligned) };
+            if err != sys::ESP_OK {
+                return Err("hapus_flash_gagal");
+            }
+            Ok(())
+        }
+
+        fn tulis_pada_offset(&mut self, offset: usize, data: &[u8]) -> Result<(), &'static str> {
+            if offset + data.len() > self.kapasitas {
+                return Err("offset_melebihi_slot");
+            }
+            let err = unsafe {
+                sys::esp_partition_write(
+                    self.partisi_pasif,
+                    offset,
+                    data.as_ptr() as *const core::ffi::c_void,
+                    data.len(),
+                )
+            };
+            if err != sys::ESP_OK {
+                return Err("tulis_flash_gagal");
+            }
+            Ok(())
+        }
+
+        fn sha256_slot(&self, ukuran_byte: usize) -> Result<String, &'static str> {
+            if ukuran_byte > self.kapasitas {
+                return Err("ukuran_melebihi_slot");
+            }
+            let mut hasher = Sha256Hasher::baru();
+            let mut buf = [0u8; 4096];
+            let mut offset = 0usize;
+            while offset < ukuran_byte {
+                let len = (ukuran_byte - offset).min(buf.len());
+                let err = unsafe {
+                    sys::esp_partition_read(
+                        self.partisi_pasif,
+                        offset,
+                        buf.as_mut_ptr() as *mut core::ffi::c_void,
+                        len,
+                    )
+                };
+                if err != sys::ESP_OK {
+                    return Err("baca_flash_gagal");
+                }
+                hasher.update(&buf[..len]);
+                offset += len;
+            }
+            Ok(hasher.selesai_hex())
+        }
+
+        fn tandai_siap_boot(&mut self) -> Result<(), &'static str> {
+            let err = unsafe { sys::esp_ota_set_boot_partition(self.partisi_pasif) };
+            if err != sys::ESP_OK {
+                return Err("set_boot_partition_gagal");
+            }
+            Ok(())
+        }
+
+        fn konfirmasi_slot_baru(&mut self) -> Result<(), &'static str> {
+            tandai_app_valid().map_err(|_| "mark_app_valid_gagal")
+        }
+
+        fn pulihkan_slot_lama(&mut self) -> Result<(), &'static str> {
+            // Pemulihan aktual dipanggil setelah status ROLLED_BACK sempat diterbitkan ke broker
+            Ok(())
+        }
+    }
+
+    pub fn cek_status_boot_ota() -> StatusBootOta {
+        unsafe {
+            let aktif = sys::esp_ota_get_running_partition();
+            if !aktif.is_null() {
+                let mut state: sys::esp_ota_img_states_t = 0;
+                if sys::esp_ota_get_state_partition(aktif, &mut state) == sys::ESP_OK
+                    && state == sys::esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY
+                {
+                    return StatusBootOta::PendingVerify;
+                }
+            }
+            let invalid = sys::esp_ota_get_last_invalid_partition();
+            if !invalid.is_null() {
+                return StatusBootOta::PulihDariRollback;
+            }
+            StatusBootOta::Normal
+        }
+    }
 
     pub fn tandai_app_valid() -> Result<(), sys::EspError> {
         sys::esp!(unsafe { sys::esp_ota_mark_app_valid_cancel_rollback() })
@@ -159,6 +440,10 @@ pub mod esp_ota_slot {
             let _ = sys::esp_ota_mark_app_invalid_rollback_and_reboot();
             sys::esp_restart();
         }
+    }
+
+    pub fn reboot_sekarang() -> ! {
+        unsafe { sys::esp_restart() }
     }
 }
 
@@ -175,6 +460,7 @@ pub struct KlienOta<S: PenyimpananSlot> {
     pub mulai_self_test_ms: u64,
     pub penyimpanan: S,
     pub log_status: Vec<OtaStatusPayload>,
+    indeks_terkirim: usize,
 }
 
 impl<S: PenyimpananSlot> KlienOta<S> {
@@ -184,12 +470,23 @@ impl<S: PenyimpananSlot> KlienOta<S> {
         fw_version_code: u32,
         penyimpanan: S,
     ) -> Self {
+        Self::dengan_slot(device_id, fw_version, fw_version_code, "A", "B", penyimpanan)
+    }
+
+    pub fn dengan_slot(
+        device_id: &str,
+        fw_version: &str,
+        fw_version_code: u32,
+        slot_aktif: &str,
+        slot_sasaran: &str,
+        penyimpanan: S,
+    ) -> Self {
         Self {
             device_id: device_id.to_string(),
             fw_version_berjalan: fw_version.to_string(),
             fw_version_code_berjalan: fw_version_code,
-            slot_aktif: "A".to_string(),
-            slot_sasaran: "B".to_string(),
+            slot_aktif: slot_aktif.to_string(),
+            slot_sasaran: slot_sasaran.to_string(),
             state: OtaState::Idle,
             manifes_aktif: None,
             bitmap_potongan: Vec::new(),
@@ -197,7 +494,22 @@ impl<S: PenyimpananSlot> KlienOta<S> {
             mulai_self_test_ms: 0,
             penyimpanan,
             log_status: Vec::new(),
+            indeks_terkirim: 0,
         }
+    }
+
+    /// Mengambil transisi status baru yang belum diterbitkan ke broker MQTT (`ota/status`).
+    pub fn ambil_log_baru(&mut self) -> Vec<OtaStatusPayload> {
+        if self.indeks_terkirim >= self.log_status.len() {
+            return Vec::new();
+        }
+        let baru = self.log_status[self.indeks_terkirim..].to_vec();
+        self.indeks_terkirim = self.log_status.len();
+        baru
+    }
+
+    pub fn catat_transisi_eksternal(&mut self, ke: OtaState, alasan: Option<&str>) {
+        let _ = self.transisi(ke, alasan);
     }
 
     fn transisi(&mut self, ke: OtaState, alasan: Option<&str>) -> OtaStatusPayload {
@@ -290,13 +602,17 @@ impl<S: PenyimpananSlot> KlienOta<S> {
         if sha256_hex(data) != chunk_sha256 {
             return (false, false);
         }
-        let offset = seq * manifes.chunk_size_byte;
-        if self.penyimpanan.tulis_pada_offset(offset, data).is_err() {
-            self.transisi(OtaState::Failed, Some("tulis_flash_gagal"));
-            self.transisi(OtaState::Idle, Some("kampanye_dibatalkan"));
-            return (false, true);
+        // Idempoten: jika potongan `seq` sudah diterima sebelumnya dengan hash cocok,
+        // lewati penulisan ulang ke NOR flash (tetap kembalikan diterima=true, cocok=true).
+        if !self.bitmap_potongan[seq] {
+            let offset = seq * manifes.chunk_size_byte;
+            if self.penyimpanan.tulis_pada_offset(offset, data).is_err() {
+                self.transisi(OtaState::Failed, Some("tulis_flash_gagal"));
+                self.transisi(OtaState::Idle, Some("kampanye_dibatalkan"));
+                return (false, true);
+            }
+            self.bitmap_potongan[seq] = true;
         }
-        self.bitmap_potongan[seq] = true;
 
         if self.bitmap_potongan.iter().all(|&b| b) {
             self.selesaikan_unduhan();
@@ -322,8 +638,15 @@ impl<S: PenyimpananSlot> KlienOta<S> {
             None => return,
         };
         self.transisi(OtaState::Verifying, None);
-        let biner = self.penyimpanan.baca_seluruh(m.fw_size_byte);
-        if sha256_hex(&biner) != m.fw_sha256 {
+        let hash_aktual = match self.penyimpanan.sha256_slot(m.fw_size_byte) {
+            Ok(h) => h,
+            Err(_) => {
+                self.transisi(OtaState::Failed, Some("tulis_flash_gagal"));
+                self.transisi(OtaState::Idle, Some("kampanye_dibatalkan"));
+                return;
+            }
+        };
+        if hash_aktual != m.fw_sha256 {
             self.transisi(OtaState::Failed, Some("hash_tidak_cocok"));
             self.transisi(OtaState::Idle, Some("kampanye_dibatalkan"));
             return;
@@ -345,7 +668,7 @@ impl<S: PenyimpananSlot> KlienOta<S> {
         jaringan_terhubung: bool,
         simulasi_boot_watchdog_gagal: bool,
     ) -> OtaState {
-        if self.state == OtaState::Rebooting {
+        if self.state == OtaState::Rebooting || self.state == OtaState::Idle {
             self.mulai_self_test_ms = sekarang_ms;
             self.transisi(OtaState::SelfTest, None);
         }
@@ -380,8 +703,8 @@ impl<S: PenyimpananSlot> KlienOta<S> {
             if let Some(m) = &self.manifes_aktif {
                 self.fw_version_berjalan = m.fw_version.clone();
                 self.fw_version_code_berjalan = m.fw_version_code;
+                std::mem::swap(&mut self.slot_aktif, &mut self.slot_sasaran);
             }
-            std::mem::swap(&mut self.slot_aktif, &mut self.slot_sasaran);
             self.transisi(OtaState::Confirmed, None);
             self.transisi(OtaState::Idle, Some("kampanye_selesai"));
             OtaState::Confirmed
@@ -394,8 +717,15 @@ impl<S: PenyimpananSlot> KlienOta<S> {
     }
 }
 
-/// Implementasi SHA-256 murni sesuai FIPS 180-4 (tanpa crate eksternal).
-pub fn sha256_hex(data: &[u8]) -> String {
+/// SHA-256 streaming murni Rust sesuai FIPS 180-4 (hemat RAM untuk verifikasi flash 4 MB).
+pub struct Sha256Hasher {
+    h: [u32; 8],
+    buf: [u8; 64],
+    buf_len: usize,
+    total_len: u64,
+}
+
+impl Sha256Hasher {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
         0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
@@ -408,27 +738,27 @@ pub fn sha256_hex(data: &[u8]) -> String {
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
         0xc67178f2,
     ];
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
 
-    let bit_len = (data.len() as u64) * 8;
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while (msg.len() % 64) != 56 {
-        msg.push(0);
+    pub fn baru() -> Self {
+        Self {
+            h: [
+                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
+                0x1f83d9ab, 0x5be0cd19,
+            ],
+            buf: [0u8; 64],
+            buf_len: 0,
+            total_len: 0,
+        }
     }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    fn kompres(&mut self, blok: &[u8; 64]) {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
-                chunk[4 * i],
-                chunk[4 * i + 1],
-                chunk[4 * i + 2],
-                chunk[4 * i + 3],
+                blok[4 * i],
+                blok[4 * i + 1],
+                blok[4 * i + 2],
+                blok[4 * i + 3],
             ]);
         }
         for i in 16..64 {
@@ -436,14 +766,14 @@ pub fn sha256_hex(data: &[u8]) -> String {
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
             w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
         }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = self.h;
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
             let temp1 = hh
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(K[i])
+                .wrapping_add(Self::K[i])
                 .wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
@@ -458,16 +788,59 @@ pub fn sha256_hex(data: &[u8]) -> String {
             b = a;
             a = temp1.wrapping_add(temp2);
         }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
+        self.h[0] = self.h[0].wrapping_add(a);
+        self.h[1] = self.h[1].wrapping_add(b);
+        self.h[2] = self.h[2].wrapping_add(c);
+        self.h[3] = self.h[3].wrapping_add(d);
+        self.h[4] = self.h[4].wrapping_add(e);
+        self.h[5] = self.h[5].wrapping_add(f);
+        self.h[6] = self.h[6].wrapping_add(g);
+        self.h[7] = self.h[7].wrapping_add(hh);
     }
-    h.iter().map(|v| format!("{:08x}", v)).collect::<String>()
+
+    pub fn update(&mut self, data: &[u8]) {
+        self.total_len += data.len() as u64;
+        let mut i = 0;
+        while i < data.len() {
+            let ruang = 64 - self.buf_len;
+            let salin = (data.len() - i).min(ruang);
+            self.buf[self.buf_len..self.buf_len + salin].copy_from_slice(&data[i..i + salin]);
+            self.buf_len += salin;
+            i += salin;
+            if self.buf_len == 64 {
+                let blok = self.buf;
+                self.kompres(&blok);
+                self.buf_len = 0;
+            }
+        }
+    }
+
+    pub fn selesai_hex(mut self) -> String {
+        let bit_len = self.total_len * 8;
+        self.buf[self.buf_len] = 0x80;
+        self.buf_len += 1;
+        if self.buf_len > 56 {
+            for b in &mut self.buf[self.buf_len..64] {
+                *b = 0;
+            }
+            let blok = self.buf;
+            self.kompres(&blok);
+            self.buf_len = 0;
+        }
+        for b in &mut self.buf[self.buf_len..56] {
+            *b = 0;
+        }
+        self.buf[56..64].copy_from_slice(&bit_len.to_be_bytes());
+        let blok = self.buf;
+        self.kompres(&blok);
+        self.h.iter().map(|v| format!("{:08x}", v)).collect::<String>()
+    }
+}
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    let mut h = Sha256Hasher::baru();
+    h.update(data);
+    h.selesai_hex()
 }
 
 #[cfg(test)]
@@ -494,6 +867,39 @@ mod tests {
     }
 
     #[test]
+    fn uji_parser_json_base64_dan_sha256() {
+        assert_eq!(decode_base64("SGVsbG8gRVNQMzk=").unwrap(), b"Hello ESP39");
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let offer_json = r#"{
+            "schema_version": "1.0",
+            "campaign_id": "ota-d3-01",
+            "device_id": "d3-5a-b01",
+            "fw_version": "0.2.0",
+            "fw_version_code": 2,
+            "fw_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "fw_size_byte": 1024,
+            "chunk_size_byte": 512,
+            "chunk_count": 2,
+            "min_fw_version_code": 1,
+            "allow_downgrade": false,
+            "timeout_unduh_s": 120,
+            "timeout_self_test_s": 45
+        }"#;
+        let m = ManifesOta::dari_json(offer_json).expect("parse manifes");
+        assert_eq!(m.fw_version, "0.2.0");
+        assert_eq!(m.chunk_count, 2);
+        assert!(!m.allow_downgrade);
+
+        let chunk_json = r#"{"schema_version":"1.0","campaign_id":"ota-d3-01","device_id":"d3-5a-b01","seq":0,"total":2,"data":"SGVsbG8=","chunk_sha256":"185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969"}"#;
+        let c = PotonganOta::dari_json(chunk_json).expect("parse chunk");
+        assert_eq!(c.seq, 0);
+        assert_eq!(decode_base64(&c.data_b64).unwrap(), b"Hello");
+    }
+
+    #[test]
     fn uji_skenario_ota_01_sampai_07() {
         let payload = b"FIRMWARE_ESP32S3_V0_2_0_VALID___".to_vec();
         let (manifes, data) = buat_biner_dan_manifes("0.2.0", 2, &payload);
@@ -501,7 +907,6 @@ mod tests {
         assert_eq!(klien.terima_manifes(manifes, 0), OtaState::Downloading);
         let h1 = sha256_hex(&data[16..32]);
         let h0 = sha256_hex(&data[0..16]);
-        // T-OTA-01 & T-OTA-07: tidak berurutan + duplikat
         assert_eq!(klien.terima_potongan("ota-test-01", 1, &data[16..32], &h1), (true, true));
         assert_eq!(klien.terima_potongan("ota-test-01", 1, &data[16..32], &h1), (true, true));
         assert_eq!(klien.terima_potongan("ota-test-01", 0, &data[0..16], &h0), (true, true));
@@ -512,6 +917,7 @@ mod tests {
         );
         assert_eq!(klien.fw_version_berjalan, "0.2.0");
         assert_eq!(klien.slot_aktif, "B");
+        assert!(!klien.ambil_log_baru().is_empty());
 
         // T-OTA-02: hash salah
         let (mut m_bad, _) = buat_biner_dan_manifes("0.3.0", 3, &payload);
