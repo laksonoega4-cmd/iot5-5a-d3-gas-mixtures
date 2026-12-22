@@ -285,8 +285,19 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
         slot_esp,
     );
 
-    let mut lim_inf = PembatasLaju::baru(1000);       // maks 1/detik
-    let mut lim_raw = PembatasLaju::baru(1000);       // dibatasi 1/detik (<= 10/detik kontrak)
+    let replay_interval_ms: u64 = option_env!("IOT5_REPLAY_INTERVAL_MS")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(5_000)
+        .max(1_000); // patuhi batas maksimum kontrak <= 1/detik
+    let replay_maks_pesan: u64 = option_env!("IOT5_REPLAY_MAKS_PESAN")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(100); // baku 100 cuplikan (1 putaran D3), 0 = tak terbatas
+    let kirim_raw_replay: bool = option_env!("IOT5_KIRIM_RAW")
+        .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
+        .unwrap_or(false);
+
+    let mut lim_inf = PembatasLaju::baru(replay_interval_ms);
+    let mut lim_raw = PembatasLaju::baru(replay_interval_ms);
     let mut lim_health = PembatasLaju::baru(60_000);  // maks 1/menit
     let mut lim_alarm = PembatasLaju::baru(10_000);   // jeda min 10 detik
 
@@ -295,6 +306,7 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
     let mut publish_gagal_count: u32 = 0;
     let mut self_test_selesai = false;
     let mut idx_replay: usize = 0;
+    let mut jumlah_replay_terkirim: u64 = 0;
 
     let terbit_status_ota_baru = |client: &mut EspMqttClient<'_>,
                                       klien: &mut KlienOta<SlotEspIdfOta>,
@@ -427,7 +439,7 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                             diterima,
                             hash_cocok,
                         );
-                        let _ = mqtt.enqueue(&topik_ota_ack, QoS::AtLeastOnce, false, ack.as_bytes());
+                        let _ = mqtt.enqueue(&topik_ota_ack, QoS::AtMostOnce, false, ack.as_bytes());
                         terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
 
                         if klien_ota.state == OtaState::Rebooting {
@@ -445,8 +457,9 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
         if mqtt_terhubung {
             terbit_status_ota_baru(&mut mqtt, &mut klien_ota, &mut penghitung, &mut publish_gagal_count);
 
-            // Tetap layani telemetri selama tidak sedang sibuk menulis chunk OTA
-            if klien_ota.state == OtaState::Idle && lim_inf.boleh_terbit(now_ms) {
+            // Tetap layani telemetri selama tidak sedang sibuk menulis chunk OTA dan belum melewati batas replay
+            let boleh_replay = replay_maks_pesan == 0 || jumlah_replay_terkirim < replay_maks_pesan;
+            if klien_ota.state == OtaState::Idle && boleh_replay && lim_inf.boleh_terbit(now_ms) {
                 let masukan = &VEKTOR_UJI[idx_replay];
                 let t0 = unsafe { esp_idf_svc::sys::esp_timer_get_time() as u64 };
                 let y = inferensi::inferensi(masukan);
@@ -486,9 +499,16 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                 }
 
                 idx_replay = (idx_replay + 1) % VEKTOR_UJI.len();
+                jumlah_replay_terkirim += 1;
+                if replay_maks_pesan > 0 && jumlah_replay_terkirim == replay_maks_pesan {
+                    println!(
+                        "[replay] Selesai mengirim {} cuplikan (hemat DB). ESP32-S3 tetap online & siaga OTA.",
+                        jumlah_replay_terkirim
+                    );
+                }
             }
 
-            if klien_ota.state == OtaState::Idle && lim_raw.boleh_terbit(now_ms) {
+            if klien_ota.state == OtaState::Idle && kirim_raw_replay && boleh_replay && lim_raw.boleh_terbit(now_ms) {
                 let (ts, sync) = waktu_utc_sekarang();
                 let raw = susun_muatan_raw(
                     &mut penghitung,

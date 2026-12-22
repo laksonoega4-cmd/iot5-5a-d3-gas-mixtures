@@ -27,7 +27,8 @@ $kunciDiizinkan = @(
     "WIFI_SSID", "WIFI_PASSWORD",
     "MQTT_BROKER_URI", "MQTT_USERNAME", "MQTT_PASSWORD",
     "IOT5_TENANT", "IOT5_DEVICE_ID",
-    "IOT5_FW_VERSION", "IOT5_FW_VERSION_CODE"
+    "IOT5_FW_VERSION", "IOT5_FW_VERSION_CODE",
+    "IOT5_REPLAY_INTERVAL_MS", "IOT5_REPLAY_MAKS_PESAN", "IOT5_KIRIM_RAW"
 )
 if (Test-Path $envFile) {
     Write-Host "[env] Memuat konfigurasi lokal dari firmware/.env (kredensial tidak dicetak)"
