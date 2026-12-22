@@ -18,4 +18,4 @@ espidf = ["dep:esp-idf-svc"]
 esp-idf-svc = { version = "0.51", optional = true, default-features = true }
 
 [build-dependencies]
-embuild = "0.33"
+embuild = { version = "0.33", features = ["espidf"] }
