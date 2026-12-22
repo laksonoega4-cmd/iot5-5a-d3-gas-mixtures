@@ -174,11 +174,16 @@ class TinyMLP:
         return (a2 @ self.weights[2] + self.biases[2]).astype(np.float32)
 
 
-def kuantisasi_simetris_int8(w: np.ndarray) -> tuple[np.ndarray, float]:
-    maks = float(np.max(np.abs(w)))
-    skala = maks / 127.0 if maks > 1e-12 else 1.0
-    q = np.clip(np.round(w / skala), -127, 127).astype(np.int8)
-    return q, float(skala)
+def kuantisasi_simetris_int8_per_kanal(w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Kuantisasi int8 simetris per kanal keluaran (satu skala per kolom/neuron keluaran).
+    Mencegah target berskala kecil (etilena 0..20 ppm) kehilangan resolusi oleh target
+    berskala besar (CO 0..533 ppm) pada lapis keluaran (perbaikan Gerbang Mutu G3).
+    """
+    maks = np.max(np.abs(w), axis=0)
+    skala = np.where(maks > 1e-12, maks / 127.0, 1.0).astype(np.float32)
+    q = np.clip(np.round(w / skala[None, :]), -127, 127).astype(np.int8)
+    return q, skala
 
 
 def prediksi_mlp_simulasi_int8(
@@ -191,29 +196,29 @@ def prediksi_mlp_simulasi_int8(
     xs = ((X_mentah - rerata) / skala_fitur).astype(np.float32)
     q_list, s_list = [], []
     for w in weights_f32:
-        q, s = kuantisasi_simetris_int8(w)
+        q, s = kuantisasi_simetris_int8_per_kanal(w)
         q_list.append(q)
         s_list.append(s)
 
     a = xs
     for idx_lapis, (q, s, b) in enumerate(zip(q_list, s_list, biases_f32)):
-        w_deq = q.astype(np.float32) * np.float32(s)
+        w_deq = q.astype(np.float32) * s[None, :]
         z = a @ w_deq + b.astype(np.float32)
         a = np.maximum(0.0, z).astype(np.float32) if idx_lapis < len(q_list) - 1 else z.astype(np.float32)
 
     ukuran_bobot = (
         sum(q.nbytes for q in q_list)
+        + sum(s.nbytes for s in s_list)
         + sum(b.nbytes for b in biases_f32)
         + rerata.nbytes
         + skala_fitur.nbytes
-        + len(s_list) * 4
     )
     dim_tersembunyi_maks = max(w.shape[1] for w in weights_f32)
     penyangga_kerja = (X_mentah.shape[1] + 2 * dim_tersembunyi_maks) * 4
     return a, {
         "ukuran_bobot_byte": int(ukuran_bobot),
         "penyangga_kerja_byte": int(penyangga_kerja),
-        "skala_bobot": s_list,
+        "skala_bobot": [s.tolist() for s in s_list],
         "bobot_q": q_list,
     }
 

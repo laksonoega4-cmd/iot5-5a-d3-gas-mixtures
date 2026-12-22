@@ -1,6 +1,8 @@
 //! Titik masuk utama firmware Kelas 5A (ESP32-S3, Jalur B: std di atas ESP-IDF).
 //! Memisahkan modul akuisisi, inferensi, telemetri, ota, dan jaringan sesuai Gambar 7.1.
 
+#![allow(dead_code)]
+
 mod akuisisi;
 mod inferensi;
 mod jaringan;

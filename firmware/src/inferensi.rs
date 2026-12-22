@@ -18,12 +18,13 @@ pub fn inferensi(masukan: &[f32; JUMLAH_FITUR]) -> [f32; JUMLAH_TARGET] {
         xs[i] = (masukan[i] - FITUR_RERATA[i]) / FITUR_SKALA[i];
     }
 
-    // Lapis 0 + ReLU
+    // Lapis 0 + ReLU (skala int8 per kanal keluaran)
     let mut a1 = [0.0_f32; JUMLAH_H1];
     for j in 0..JUMLAH_H1 {
         let mut acc = 0.0_f32;
+        let sc = W0_SKALA[j];
         for i in 0..JUMLAH_FITUR {
-            acc += xs[i] * ((W0_Q[j][i] as f32) * W0_SKALA);
+            acc += xs[i] * ((W0_Q[j][i] as f32) * sc);
         }
         let z = acc + B0[j];
         a1[j] = if z > 0.0 { z } else { 0.0 };
@@ -33,8 +34,9 @@ pub fn inferensi(masukan: &[f32; JUMLAH_FITUR]) -> [f32; JUMLAH_TARGET] {
     let mut a2 = [0.0_f32; JUMLAH_H2];
     for j in 0..JUMLAH_H2 {
         let mut acc = 0.0_f32;
+        let sc = W1_SKALA[j];
         for i in 0..JUMLAH_H1 {
-            acc += a1[i] * ((W1_Q[j][i] as f32) * W1_SKALA);
+            acc += a1[i] * ((W1_Q[j][i] as f32) * sc);
         }
         let z = acc + B1[j];
         a2[j] = if z > 0.0 { z } else { 0.0 };
@@ -44,8 +46,9 @@ pub fn inferensi(masukan: &[f32; JUMLAH_FITUR]) -> [f32; JUMLAH_TARGET] {
     let mut out = [0.0_f32; JUMLAH_TARGET];
     for j in 0..JUMLAH_TARGET {
         let mut acc = 0.0_f32;
+        let sc = W2_SKALA[j];
         for i in 0..JUMLAH_H2 {
-            acc += a2[i] * ((W2_Q[j][i] as f32) * W2_SKALA);
+            acc += a2[i] * ((W2_Q[j][i] as f32) * sc);
         }
         out[j] = acc + B2[j];
     }

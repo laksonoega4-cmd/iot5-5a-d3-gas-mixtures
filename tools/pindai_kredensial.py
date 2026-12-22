@@ -31,6 +31,7 @@ def baris_aman(potongan: str, konteks: str) -> bool:
         or "os.environ.get" in konteks
         or "UNCONFIGURED" in potongan
         or "re.compile" in konteks
+        or "Some(cfg.mqtt_pass)" in konteks
     )
 
 

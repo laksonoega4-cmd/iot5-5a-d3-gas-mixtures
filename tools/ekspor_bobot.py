@@ -30,11 +30,12 @@ def hitung_sha256(jalur: Path) -> str:
     return h.hexdigest()
 
 
-def kuantisasi_simetris_int8(w: np.ndarray) -> tuple[np.ndarray, float]:
-    maks = float(np.max(np.abs(w)))
-    skala = maks / 127.0 if maks > 1e-12 else 1.0
-    q = np.clip(np.round(w / skala), -127, 127).astype(np.int8)
-    return q, float(skala)
+def kuantisasi_simetris_int8_per_kanal(w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Kuantisasi int8 simetris per kanal keluaran (perbaikan Gerbang G3)."""
+    maks = np.max(np.abs(w), axis=0)
+    skala = np.where(maks > 1e-12, maks / 127.0, 1.0).astype(np.float32)
+    q = np.clip(np.round(w / skala[None, :]), -127, 127).astype(np.int8)
+    return q, skala
 
 
 def format_f32_array(arr: np.ndarray, per_baris: int = 8) -> str:
@@ -76,9 +77,9 @@ def main() -> None:
     w1, b1 = m["w1"].astype(np.float32), m["b1"].astype(np.float32)
     w2, b2 = m["w2"].astype(np.float32), m["b2"].astype(np.float32)
 
-    q0, s0 = kuantisasi_simetris_int8(w0)
-    q1, s1 = kuantisasi_simetris_int8(w1)
-    q2, s2 = kuantisasi_simetris_int8(w2)
+    q0, s0 = kuantisasi_simetris_int8_per_kanal(w0)
+    q1, s1 = kuantisasi_simetris_int8_per_kanal(w1)
+    q2, s2 = kuantisasi_simetris_int8_per_kanal(w2)
 
     n_fitur = int(rerata.shape[0])
     h1 = int(w0.shape[1])
@@ -87,8 +88,9 @@ def main() -> None:
 
     ukuran_bobot_byte = (
         q0.nbytes + q1.nbytes + q2.nbytes
+        + s0.nbytes + s1.nbytes + s2.nbytes
         + b0.nbytes + b1.nbytes + b2.nbytes
-        + rerata.nbytes + skala_fitur.nbytes + 3 * 4
+        + rerata.nbytes + skala_fitur.nbytes
     )
     penyangga_kerja_byte = (n_fitur + 2 * max(h1, h2)) * 4
 
@@ -107,7 +109,7 @@ def main() -> None:
 // sha256_model   : {sha_model}
 // kampanye       : {kampanye}
 // seed           : {konfig['seed']}
-// skema          : int8 simetris, satu skala per lapis
+// skema          : int8 simetris per kanal keluaran (perbaikan Gerbang G3)
 // ukuran_bobot   : {ukuran_bobot_byte} byte (anggaran: {anggaran['max_bobot_byte']} byte)
 // penyangga_kerja: {penyangga_kerja_byte} byte (anggaran: {anggaran['max_penyangga_byte']} byte)
 
@@ -129,17 +131,17 @@ pub const FITUR_SKALA: [f32; JUMLAH_FITUR] = {format_f32_array(skala_fitur)};
 
 // Lapis 0: {n_fitur} -> {h1} (ReLU)
 pub const W0_Q: [[i8; JUMLAH_FITUR]; JUMLAH_H1] = {format_i8_2d(q0)};
-pub const W0_SKALA: f32 = {s0:.9g}_f32;
+pub const W0_SKALA: [f32; JUMLAH_H1] = {format_f32_array(s0)};
 pub const B0: [f32; JUMLAH_H1] = {format_f32_array(b0)};
 
 // Lapis 1: {h1} -> {h2} (ReLU)
 pub const W1_Q: [[i8; JUMLAH_H1]; JUMLAH_H2] = {format_i8_2d(q1)};
-pub const W1_SKALA: f32 = {s1:.9g}_f32;
+pub const W1_SKALA: [f32; JUMLAH_H2] = {format_f32_array(s1)};
 pub const B1: [f32; JUMLAH_H2] = {format_f32_array(b1)};
 
 // Lapis 2: {h2} -> {n_target} (Linear, keluaran langsung dalam ppm)
 pub const W2_Q: [[i8; JUMLAH_H2]; JUMLAH_TARGET] = {format_i8_2d(q2)};
-pub const W2_SKALA: f32 = {s2:.9g}_f32;
+pub const W2_SKALA: [f32; JUMLAH_TARGET] = {format_f32_array(s2)};
 pub const B2: [f32; JUMLAH_TARGET] = {format_f32_array(b2)};
 """
 

@@ -115,6 +115,11 @@ def main() -> None:
         baris_y_int8.append(f"    [{py_int8[i,0]:.6f}_f32, {py_int8[i,1]:.6f}_f32]")
         baris_y_true.append(f"    [{y_sel[i,0]:.4f}_f32, {y_sel[i,1]:.4f}_f32]")
 
+    isi_x = ",\n".join(baris_x)
+    isi_f32 = ",\n".join(baris_y_f32)
+    isi_int8 = ",\n".join(baris_y_int8)
+    isi_true = ",\n".join(baris_y_true)
+
     kode_rs = f"""// DIBANGKITKAN OLEH tools/buat_vektor_acuan.py -- JANGAN DIEDIT MANUAL.
 // Sumber: hasil/vektor_acuan.csv ({X_sel.shape[0]} vektor uji acuan termasuk kasus batas)
 
@@ -123,19 +128,19 @@ use crate::model::{{JUMLAH_FITUR, JUMLAH_TARGET}};
 pub const JUMLAH_VEKTOR_ACUAN: usize = {X_sel.shape[0]};
 
 pub const VEKTOR_UJI: [[f32; JUMLAH_FITUR]; JUMLAH_VEKTOR_ACUAN] = [
-{",\n".join(baris_x)}
+{isi_x}
 ];
 
 pub const KELUARAN_ACUAN_F32: [[f32; JUMLAH_TARGET]; JUMLAH_VEKTOR_ACUAN] = [
-{",\n".join(baris_y_f32)}
+{isi_f32}
 ];
 
 pub const KELUARAN_ACUAN_INT8: [[f32; JUMLAH_TARGET]; JUMLAH_VEKTOR_ACUAN] = [
-{",\n".join(baris_y_int8)}
+{isi_int8}
 ];
 
 pub const TARGET_ACUAN_PPM: [[f32; JUMLAH_TARGET]; JUMLAH_VEKTOR_ACUAN] = [
-{",\n".join(baris_y_true)}
+{isi_true}
 ];
 """
     Path("firmware/src/vektor_acuan.rs").write_text(kode_rs, encoding="utf-8")
