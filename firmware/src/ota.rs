@@ -516,6 +516,14 @@ impl<S: PenyimpananSlot> KlienOta<S> {
         self.mulai_unduh_ms = sekarang_ms;
     }
 
+    pub fn catat_aktivitas_unduh(&mut self, sekarang_ms: u64) {
+        self.mulai_unduh_ms = sekarang_ms;
+    }
+
+    pub fn campaign_id_aktif(&self) -> Option<&str> {
+        self.manifes_aktif.as_ref().map(|m| m.campaign_id.as_str())
+    }
+
     fn transisi(&mut self, ke: OtaState, alasan: Option<&str>) -> OtaStatusPayload {
         let dari = self.state;
         self.state = ke;
@@ -616,6 +624,11 @@ impl<S: PenyimpananSlot> KlienOta<S> {
                 return (false, true);
             }
             self.bitmap_potongan[seq] = true;
+            let diterima_unik = self.bitmap_potongan.iter().filter(|&&b| b).count();
+            // Laporkan progres unduhan ke dasbor 5C tiap 50 potongan agar progress bar bergerak live
+            if diterima_unik < manifes.chunk_count && diterima_unik % 50 == 0 {
+                self.transisi(OtaState::Downloading, None);
+            }
         }
 
         if self.bitmap_potongan.iter().all(|&b| b) {

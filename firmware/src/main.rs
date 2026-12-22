@@ -396,6 +396,12 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                 }
                 PesanMasukMqtt::OtaChunk(teks) => {
                     if let Some(chunk) = PotonganOta::dari_json(&teks) {
+                        // Abaikan potongan kampanye asing saat sedang mengunduh agar tidak membanjiri outbox MQTT
+                        if klien_ota.state == OtaState::Downloading
+                            && klien_ota.campaign_id_aktif() != Some(chunk.campaign_id.as_str())
+                        {
+                            continue;
+                        }
                         let (diterima, hash_cocok) = match decode_base64(&chunk.data_b64) {
                             Some(biner) => klien_ota.terima_potongan(
                                 &chunk.campaign_id,
@@ -405,6 +411,10 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
                             ),
                             None => (false, false),
                         };
+                        if diterima {
+                            // Reset timer inaktivitas tiap potongan sah diterima agar unduhan 1,2 MB tidak putus di tengah
+                            klien_ota.catat_aktivitas_unduh(uptime_ms_sekarang());
+                        }
                         let (ts, sync) = waktu_utc_sekarang();
                         let ack = susun_muatan_ota_ack(
                             &mut penghitung,
@@ -511,7 +521,11 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
             }
         }
 
-        FreeRtos::delay_ms(50);
+        if klien_ota.state == OtaState::Downloading {
+            FreeRtos::delay_ms(10);
+        } else {
+            FreeRtos::delay_ms(50);
+        }
     }
 }
 
