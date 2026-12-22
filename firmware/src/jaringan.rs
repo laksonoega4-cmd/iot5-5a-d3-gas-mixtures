@@ -185,8 +185,8 @@ pub mod esp_transport {
             client_id: Some(client_id_unik),
             keep_alive_interval: Some(Duration::from_secs(60)),
             reconnect_timeout: Some(Duration::from_secs(5)),
-            buffer_size: 4096,
-            out_buffer_size: 4096,
+            buffer_size: 8192,
+            out_buffer_size: 8192,
             lwt: Some(LwtConfiguration {
                 topic: lwt_topik,
                 payload: lwt_muatan,

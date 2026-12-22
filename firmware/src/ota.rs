@@ -301,6 +301,7 @@ pub mod esp_ota_slot {
     pub struct SlotEspIdfOta {
         partisi_pasif: *const sys::esp_partition_t,
         kapasitas: usize,
+        sektor_terhapus: Vec<bool>,
         pub slot_aktif: &'static str,
         pub slot_sasaran: &'static str,
     }
@@ -326,6 +327,7 @@ pub mod esp_ota_slot {
             Ok(Self {
                 partisi_pasif: pasif,
                 kapasitas,
+                sektor_terhapus: Vec::new(),
                 slot_aktif,
                 slot_sasaran,
             })
@@ -341,18 +343,35 @@ pub mod esp_ota_slot {
             if ukuran_byte > self.kapasitas {
                 return Err("ukuran_melebihi_slot");
             }
-            // Bulatkan ke batas sektor flash 4096 byte
-            let aligned = ((ukuran_byte + 4095) / 4096) * 4096;
-            let err = unsafe { sys::esp_partition_erase_range(self.partisi_pasif, 0, aligned) };
-            if err != sys::ESP_OK {
-                return Err("hapus_flash_gagal");
-            }
+            // Lazy sector-by-sector erase (4 KB): menandai peta sektor tanpa memblokir 16 detik
+            // saat ota/offer masuk, sehingga potongan awal (seq 0..166) tidak pernah terlewat!
+            let jumlah_sektor = (ukuran_byte + 4095) / 4096;
+            self.sektor_terhapus = vec![false; jumlah_sektor];
             Ok(())
         }
 
         fn tulis_pada_offset(&mut self, offset: usize, data: &[u8]) -> Result<(), &'static str> {
             if offset + data.len() > self.kapasitas {
                 return Err("offset_melebihi_slot");
+            }
+            if data.is_empty() {
+                return Ok(());
+            }
+            let sektor_awal = offset / 4096;
+            let sektor_akhir = (offset + data.len() - 1) / 4096;
+            if sektor_akhir >= self.sektor_terhapus.len() {
+                self.sektor_terhapus.resize(sektor_akhir + 1, false);
+            }
+            for s in sektor_awal..=sektor_akhir {
+                if !self.sektor_terhapus[s] {
+                    let err = unsafe {
+                        sys::esp_partition_erase_range(self.partisi_pasif, s * 4096, 4096)
+                    };
+                    if err != sys::ESP_OK {
+                        return Err("hapus_flash_gagal");
+                    }
+                    self.sektor_terhapus[s] = true;
+                }
             }
             let err = unsafe {
                 sys::esp_partition_write(
