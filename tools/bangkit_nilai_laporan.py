@@ -83,7 +83,7 @@ def baca_ringkasan_papan() -> dict[str, str]:
 
     p_sha = Path("hasil/firmware_esp32s3.sha256")
     if p_sha.exists():
-        out["shaFirmwareEsp"] = p_sha.read_text(encoding="utf-8").split()[0][:12]
+        out["shaFirmwareEsp"] = p_sha.read_text(encoding="utf-8-sig").split()[0][:12]
 
     return out
 
@@ -93,9 +93,9 @@ def main() -> None:
     eval_p3 = json.loads(Path("hasil/ringkasan_evaluasi_P3.json").read_text(encoding="utf-8"))
     manifes = json.loads(Path("hasil/manifes_uji.json").read_text(encoding="utf-8"))
 
-    sha_manifes = Path("hasil/manifes_uji.json.sha256").read_text(encoding="utf-8").split()[0][:12]
+    sha_manifes = Path("hasil/manifes_uji.json.sha256").read_text(encoding="utf-8-sig").split()[0][:12]
     sha_model_rs = (
-        Path("hasil/model_rs.sha256").read_text(encoding="utf-8").split()[0][:12]
+        Path("hasil/model_rs.sha256").read_text(encoding="utf-8-sig").split()[0][:12]
         if Path("hasil/model_rs.sha256").exists()
         else "belum_ekspor"
     )

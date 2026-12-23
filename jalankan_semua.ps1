@@ -41,31 +41,39 @@ Write-Host "=== [7/8] Uji unit Rust & simulasi kesetaraan/latensi host ==="
 $vsBatch = "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
 $fwDir = (Resolve-Path "firmware").Path
 if (Test-Path $vsBatch) {
-    cmd /c "`"$vsBatch`" >nul && cd /d `"$fwDir`" && cargo test --offline && cargo run --offline -- simulasi_host_csv"
+    cmd /c "`"$vsBatch`" >nul && cd /d `"$fwDir`" && cargo test && cargo run -- simulasi_host_csv"
     if ($LASTEXITCODE -ne 0) { throw "Uji unit/simulasi Rust gagal (exit=$LASTEXITCODE)." }
 } else {
     Push-Location firmware
     try {
-        cargo test --offline
+        cargo test
         if ($LASTEXITCODE -ne 0) { throw "cargo test gagal (exit=$LASTEXITCODE)." }
-        cargo run --offline -- simulasi_host_csv
+        cargo run -- simulasi_host_csv
         if ($LASTEXITCODE -ne 0) { throw "cargo run gagal (exit=$LASTEXITCODE)." }
     } finally {
         Pop-Location
     }
 }
-& $py src/evaluasi.py --latensi-csv hasil/waktu_inferensi_host.csv
+if (Test-Path "hasil/waktu_inferensi.csv") {
+    & $py src/evaluasi.py --latensi-csv hasil/waktu_inferensi.csv
+} else {
+    & $py src/evaluasi.py --latensi-csv hasil/waktu_inferensi_host.csv
+}
 & $py tools/bangkit_nilai_laporan.py
 
-Write-Host "=== [8/8] Pemindaian kredensial & kompilasi opsional gnuplot/LaTeX ==="
+Write-Host "=== [8/8] Pemindaian kredensial & pembangkitan grafik/laporan ==="
 & $py tools/pindai_kredensial.py
+
+if (Test-Path "tools/bangkit_grafik_laporan.py") {
+    & $py tools/bangkit_grafik_laporan.py
+}
 
 if (Get-Command gnuplot -ErrorAction SilentlyContinue) {
     foreach ($gp in @('skor_per_lipatan.gp','sebar_etilena.gp','sebar_co.gp','hist_residu_etilena.gp','waktu_inferensi_cdf.gp')) {
         gnuplot "dok/gnuplot/$gp"
     }
 } else {
-    Write-Host "[PERLU VERIFIKASI] gnuplot belum terpasang; grafik PDF belum dirender."
+    Write-Host "[info] gnuplot belum terpasang; grafik publikasi dibangkitkan via Python (matplotlib)."
 }
 
 if (Get-Command pdflatex -ErrorAction SilentlyContinue) {
@@ -78,6 +86,9 @@ if (Get-Command pdflatex -ErrorAction SilentlyContinue) {
     } finally {
         Pop-Location
     }
+} elseif (Test-Path "tools/bangkit_laporan_pdf.py") {
+    Write-Host "[info] pdflatex belum terpasang; membangkitkan dok/laporan.pdf via tools/bangkit_laporan_pdf.py."
+    & $py tools/bangkit_laporan_pdf.py
 } else {
     Write-Host "[PERLU VERIFIKASI] pdflatex belum terpasang; dok/laporan.pdf belum dikompilasi."
 }

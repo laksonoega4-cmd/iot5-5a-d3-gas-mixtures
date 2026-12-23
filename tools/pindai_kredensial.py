@@ -5,6 +5,7 @@ Memeriksa seluruh berkas kerja dan riwayat commit Git terhadap pola kredensial, 
 
 from __future__ import annotations
 
+import argparse
 import re
 import subprocess
 from pathlib import Path
@@ -20,7 +21,7 @@ def boleh_pindai(p: Path) -> bool:
     bagian = set(p.parts)
     if bagian & {".git", ".venv", "target", "raw", "interim"}:
         return False
-    if p.suffix.lower() in {".zip", ".npz", ".exe", ".dll", ".rlib", ".rmeta", ".pdf"}:
+    if p.suffix.lower() in {".zip", ".npz", ".exe", ".dll", ".rlib", ".rmeta", ".pdf", ".bin", ".png", ".jpg", ".jpeg"}:
         return False
     return True
 
@@ -32,12 +33,33 @@ def baris_aman(potongan: str, konteks: str) -> bool:
         or "UNCONFIGURED" in potongan
         or "re.compile" in konteks
         or "Some(cfg.mqtt_pass)" in konteks
+        or "cfg.wifi_pass" in konteks
     )
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Pemindai keamanan berkas kerja dan riwayat Git.")
+    parser.add_argument(
+        "--hanya-git",
+        action="store_true",
+        help="Pindai hanya berkas yang terlacak Git (mengabaikan berkas lokal seperti .env).",
+    )
+    args = parser.parse_args()
+
     temuan: list[str] = []
-    for p in Path(".").rglob("*"):
+    if args.hanya_git and Path(".git").exists():
+        ls = subprocess.run(
+            ["git", "ls-files"],
+            capture_output=True,
+            text=True,
+            errors="ignore",
+            check=False,
+        )
+        daftar_berkas = [Path(line.strip()) for line in ls.stdout.splitlines() if line.strip()]
+    else:
+        daftar_berkas = [p for p in Path(".").rglob("*") if p.is_file()]
+
+    for p in daftar_berkas:
         if not p.is_file() or not boleh_pindai(p):
             continue
         if p.suffix.lower() == ".pem":

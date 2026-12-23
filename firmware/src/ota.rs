@@ -343,7 +343,7 @@ pub mod esp_ota_slot {
     }
 
     pub fn set_pending_ota_nvs(nvs: &EspDefaultNvsPartition, nilai: u8) {
-        if let Ok(mut store) = EspNvs::<NvsDefault>::new(nvs.clone(), NVS_NAMESPACE_OTA, true) {
+        if let Ok(store) = EspNvs::<NvsDefault>::new(nvs.clone(), NVS_NAMESPACE_OTA, true) {
             let _ = store.set_u8("pending", nilai);
         }
     }
