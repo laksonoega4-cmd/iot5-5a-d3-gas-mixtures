@@ -1,6 +1,6 @@
 Python: 3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]
 Platform: Windows-10-10.0.26300-SP0
-Waktu: 2026-12-22T04:49:08Z
+Waktu: 2026-12-23T10:31:32Z
 
 --- pip freeze ---
 absl-py==2.4.0
@@ -28,6 +28,7 @@ protobuf==4.25.9
 pycparser==3.0
 pygame==2.6.1
 pyparsing==3.2.3
+pyserial==3.5
 python-dateutil==2.9.0.post0
 PyYAML==6.0.5
 scipy==1.15.3

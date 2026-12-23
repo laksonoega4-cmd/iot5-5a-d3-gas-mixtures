@@ -1,6 +1,6 @@
 # Kartu Data D3 — Gas Sensor Array Under Dynamic Gas Mixtures
 
-> Dibangkitkan otomatis oleh `src/muat.py` pada `2026-12-22T04:36:24Z`.
+> Dibangkitkan otomatis oleh `src/muat.py` pada `2026-12-23T10:27:24Z`.
 > Kelompok Kelas 5A: Ega Laksono Putra, Irsyad Wiratama, Gigan Alfiandi Arka.
 
 ## K1. Identitas Resmi Himpunan Data
@@ -9,7 +9,7 @@
 - **DOI:** `10.24432/C5WP4C`
 - **Lisensi:** CC BY 4.0
 - **Donatur:** Jordi Fonollosa (donasi 2015-03-19)
-- **Tanggal verifikasi arsip lokal:** `2026-12-22T04:36:24Z`
+- **Tanggal verifikasi arsip lokal:** `2026-12-23T10:27:24Z`
 
 ## K2. Jumlah Berkas, Ukuran, dan Hash SHA-256
 | Berkas | Ukuran (byte) | SHA-256 |
@@ -67,6 +67,4 @@ Lihat sebaran kuantil, rerata, simpangan baku, dan proporsi nilai nol per kampan
 - **Jumlah baris data mentah tanpa header (hitungan sendiri):** 8,386,765
 - **Jumlah baris valid terbaca (hitungan sendiri):** 7,552,053
 - **Selisih (valid terbaca - laman UCI):** +3,373,549 baris
-- **Penjelasan:** Ditemukan dua penyebab utama selisih yang saling menjelaskan:
-  1. Angka `4.178.504` pada laman UCI sama persis dengan jumlah baris data mentah (tanpa header) dari **satu berkas kampanye saja**, yaitu `ethylene_methane.txt` (`4.178.505` baris fisik minus 1 header = `4.178.504`), bukan gabungan kedua kampanye (`ethylene_CO.txt` memiliki `4.208.261` baris data mentah tambahan sehingga gabungan mentahnya `8.386.765` baris).
-  2. Pada `ethylene_CO.txt` terdapat `834.550` baris dengan minimal satu kanal sensor bernilai $S_i \le 0{,}001$ (dan `162` baris pada `ethylene_methane.txt`, termasuk ~1,6 detik awal rekaman), sehingga konversi $\text{k}\Omega = 40000 / S_i$ tidak terdefinisi dan baris tersebut dibuang secara eksplisit. Total baris valid gabungan kedua kampanye menjadi `7.552.053` baris.
+- **Penjelasan:** Ditemukan dua penyebab utama selisih: (1) angka `4.178.504` pada laman UCI sama persis dengan jumlah baris data mentah tanpa header dari satu berkas kampanye (`ethylene_methane.txt`: `4.178.505 - 1 = 4.178.504`), bukan gabungan kedua kampanye (`8,386,765` baris mentah); dan (2) terdapat total `834,712` baris yang memiliki minimal satu kanal sensor $S_i \le 0.001$ sehingga konversi $\text{k}\Omega = 40000 / S_i$ tidak terdefinisi dan baris tersebut dibuang secara eksplisit. Selisih dicatat transparan tanpa disembunyikan.
