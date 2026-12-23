@@ -224,7 +224,9 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
     let topik_ota_offer = format!("{}/ota/offer", prefix);
     let topik_ota_chunk = format!("{}/ota/chunk", prefix);
 
-    let mut penghitung = PenghitungPesan::baru(cfg_net.device_id);
+    let sesi_boot = format!("{:08x}", unsafe { esp_idf_svc::sys::esp_random() });
+    println!("[papan] sesi_boot={}", sesi_boot);
+    let mut penghitung = PenghitungPesan::dengan_sesi(cfg_net.device_id, &sesi_boot);
     let lwt_json = susun_muatan_state_online(
         &mut penghitung,
         "1970-01-01T00:00:00Z",
@@ -301,11 +303,11 @@ fn jalankan_mode_mqtt_ota_esp32s3(cfg_net: &KonfigJaringan) {
 
     let replay_interval_ms: u64 = option_env!("IOT5_REPLAY_INTERVAL_MS")
         .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(5_000)
+        .unwrap_or(10_000)
         .max(1_000); // patuhi batas maksimum kontrak <= 1/detik
     let replay_maks_pesan: u64 = option_env!("IOT5_REPLAY_MAKS_PESAN")
         .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(100); // baku 100 cuplikan (1 putaran D3), 0 = tak terbatas
+        .unwrap_or(0); // baku 0 = aliran berkala kontinu tiap 10s (360/jam), dapat dibatasi via .env
     let kirim_raw_replay: bool = option_env!("IOT5_KIRIM_RAW")
         .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
         .unwrap_or(false);

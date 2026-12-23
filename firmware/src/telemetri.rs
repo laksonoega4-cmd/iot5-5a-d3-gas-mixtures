@@ -48,6 +48,7 @@ impl PembatasLaju {
 
 pub struct PenghitungPesan {
     pub device_id: String,
+    sesi: Option<String>,
     urut: u64,
 }
 
@@ -55,13 +56,25 @@ impl PenghitungPesan {
     pub fn baru(device_id: &str) -> Self {
         Self {
             device_id: device_id.to_string(),
+            sesi: None,
+            urut: 0,
+        }
+    }
+
+    pub fn dengan_sesi(device_id: &str, sesi: &str) -> Self {
+        Self {
+            device_id: device_id.to_string(),
+            sesi: Some(sesi.to_string()),
             urut: 0,
         }
     }
 
     pub fn berikutnya(&mut self) -> String {
         self.urut += 1;
-        format!("{}-{:09}", self.device_id, self.urut)
+        match &self.sesi {
+            Some(s) => format!("{}-{}-{:06}", self.device_id, s, self.urut),
+            None => format!("{}-{:09}", self.device_id, self.urut),
+        }
     }
 }
 
@@ -371,6 +384,9 @@ mod tests {
         );
         assert!(a.contains("\"ts_sync\":false"));
         assert!(a.contains("\"tingkat\":\"peringatan\""));
+
+        let mut ps = PenghitungPesan::dengan_sesi("g00-b01", "a1b2c3d4");
+        assert_eq!(ps.berikutnya(), "g00-b01-a1b2c3d4-000001");
 
         let ack = susun_muatan_ota_ack(
             &mut p, "2026-12-22T10:30:03Z", true, 1800, ModeOperasi::Live,
