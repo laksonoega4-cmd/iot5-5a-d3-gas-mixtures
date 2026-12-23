@@ -18,7 +18,7 @@
 
 \title{Inferensi Gas Campuran Dinamis Berbasis TinyML pada ESP32-S3:\\
 \large Implementasi Embedded Rust, Kuantisasi \texttt{int8}, dan Arsitektur OTA Dual-Slot (Kelas 5A)}
-\author{Ega Laksono Putra \and Irsyad Wiratama \and Gigan Alfiandi Arka\\[4pt]
+\author{Ega Laksono Putra (2042241075) \and Irsyad Wiratama (2042241094) \and Gigan Alfiandi Arka (2042241129)\\[4pt]
 \small Pasangan Integrasi Kelas 5C: Adrianta Fajar Surapramana \& M Farel Alberto Firest (repositori GitHub terpisah)}
 \date{\tanggalLaporan{}}
 
@@ -78,12 +78,14 @@ Status pengujian lengkap dirangkum pada \texttt{hasil/matriks\_pengujian\_5A.md}
 Butir terbuka (\textbf{[PERLU VERIFIKASI]}): uji fisik \textit{rollback} (\texttt{T-OTA-04/05}), tangkapan log khusus LWT (\texttt{T-MQTT-03}), log pra-SNTP (\texttt{T-MQTT-05}), sesi kontinu $\ge 30$~menit dan berita acara \texttt{I1--I6} bertanda tangan bersama Kelas 5C (\texttt{T-MQTT-06}), serta akuisisi larik sensor gas fisik \textit{mode live} (\texttt{T-LIV-01}).
 
 \section{Pernyataan Integritas}
-Seluruh angka berasal otomatis dari berkas keluaran nyata, butir belum selesai dilaporkan jujur, serta repositori dan riwayat \textit{commit} Git telah diaudit dengan \texttt{tools/pindai\_kredensial.py} tanpa memuat kredensial, token, berkas \texttt{.env}, biner \texttt{.bin}, maupun kunci privat.
+Pembagian kerja sebenarnya adalah: Ega Laksono Putra (2042241075) berfokus pada pengembangan \textit{firmware} Embedded Rust ESP32-S3, integrasi Wi-Fi/MQTT/OTA \textit{dual-slot}, dan pengujian papan fisik; Irsyad Wiratama (2042241094) berfokus pada kurasi \& audit dataset D3, pra-pemrosesan 96 fitur, pelatihan \& evaluasi model TinyML Python, serta kuantisasi \texttt{int8}; Gigan Alfiandi Arka (2042241129) berfokus pada penyusunan kontrak MQTT/OTA v1.0, dokumentasi teknis (\texttt{README.md}, grafik, dan laporan \LaTeX{}/PDF), serta verifikasi pengujian integrasi 5A--5C. Seluruh angka berasal otomatis dari berkas keluaran nyata, butir belum selesai dilaporkan jujur, serta repositori dan riwayat \textit{commit} Git telah diaudit dengan \texttt{tools/pindai\_kredensial.py} tanpa memuat kredensial, token, berkas \texttt{.env}, biner \texttt{.bin}, maupun kunci privat.
 
 \vspace{0.9cm}
 \begin{tabularx}{\textwidth}{XXX}
+\small Surabaya, 23 Desember 2026 & \small Surabaya, 23 Desember 2026 & \small Surabaya, 23 Desember 2026 \\[0.9cm]
 \underline{\hspace{4.2cm}} & \underline{\hspace{4.2cm}} & \underline{\hspace{4.2cm}} \\
-Ega Laksono Putra & Irsyad Wiratama & Gigan Alfiandi Arka \\
+\textbf{Ega Laksono Putra} & \textbf{Irsyad Wiratama} & \textbf{Gigan Alfiandi Arka} \\
+\small NRP 2042241075 & \small NRP 2042241094 & \small NRP 2042241129 \\
 \end{tabularx}
 
 \clearpage

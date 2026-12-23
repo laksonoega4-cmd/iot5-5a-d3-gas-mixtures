@@ -434,7 +434,7 @@ def buat_html() -> str:
 
 <div class="header-label">Laporan Teknis Penugasan Teknologi IoT &mdash; Kelas 5A (Sisi Tepi / Edge)</div>
 <h1 class="doc-title">Inferensi Gas Campuran Dinamis Berbasis TinyML pada ESP32-S3: Implementasi Embedded Rust, Kuantisasi int8, dan Arsitektur OTA Dual-Slot</h1>
-<div class="authors">Ega Laksono Putra &nbsp;&middot;&nbsp; Irsyad Wiratama &nbsp;&middot;&nbsp; Gigan Alfiandi Arka</div>
+<div class="authors">Ega Laksono Putra (2042241075) &nbsp;&middot;&nbsp; Irsyad Wiratama (2042241094) &nbsp;&middot;&nbsp; Gigan Alfiandi Arka (2042241129)</div>
 <div class="meta">
   Kelas 5A &mdash; Tugas P3 / D3 &nbsp;&middot;&nbsp; Pasangan Integrasi Kelas 5C: Adrianta Fajar Surapramana &amp; M Farel Alberto Firest (repositori GitHub terpisah)<br>
   Departemen Teknik Instrumentasi, Institut Teknologi Sepuluh Nopember (ITS) Surabaya &nbsp;&middot;&nbsp; 23 Desember 2026
@@ -669,7 +669,7 @@ def buat_html() -> str:
 <h2>6. Pernyataan Integritas</h2>
 <p>Kami, seluruh anggota kelompok Kelas 5A, menyatakan dengan sesungguhnya bahwa:</p>
 <ol>
-  <li>Kelompok Kelas 5A (Ega Laksono Putra, Irsyad Wiratama, dan Gigan Alfiandi Arka) bertanggung jawab atas sisi <i>edge</i> (kurasi data D3, pemodelan TinyML, firmware Embedded Rust, klien MQTT/OTA, dan dokumentasi), sementara Kelas 5C (Adrianta Fajar Surapramana dan M Farel Alberto Firest) mengelola platform cloud pada repositori GitHub tersendiri. NRP serta rincian pembagian kerja akhir dilengkapi sebelum penyerahan final M8.</li>
+  <li>Pembagian kerja sebenarnya adalah: <b>Ega Laksono Putra (2042241075)</b> berfokus pada pengembangan <i>firmware</i> Embedded Rust ESP32-S3, integrasi Wi-Fi/MQTT/OTA <i>dual-slot</i>, dan pengujian papan fisik; <b>Irsyad Wiratama (2042241094)</b> berfokus pada kurasi &amp; audit dataset D3, pra-pemrosesan 96 fitur, pelatihan &amp; evaluasi model TinyML Python, serta kuantisasi <code>int8</code>; <b>Gigan Alfiandi Arka (2042241129)</b> berfokus pada penyusunan kontrak MQTT/OTA v1.0, dokumentasi teknis (<code>README.md</code>, grafik, dan laporan LaTeX/PDF), serta verifikasi pengujian integrasi 5A&ndash;5C. Sementara itu, Kelas 5C (Adrianta Fajar Surapramana dan M Farel Alberto Firest) mengelola platform cloud pada repositori GitHub tersendiri.</li>
   <li>Seluruh angka kinerja dalam laporan ini dibangkitkan otomatis dari berkas keluaran pengujian nyata yang tersimpan di repositori (lihat peta pada <code>README.md</code>).</li>
   <li>Seluruh butir yang belum dijalankan atau belum memiliki bukti perangkat keras final dilaporkan jujur sebagai terbuka (<code>BELUM</code> / <code>[PERLU VERIFIKASI]</code>).</li>
   <li>Repositori dan seluruh riwayat <i>commit</i> Git telah diaudit dengan <code>tools/pindai_kredensial.py</code> dan tidak memuat kata sandi, token, berkas <code>.env</code>, biner <code>.bin</code>, maupun kunci privat.</li>
@@ -677,16 +677,19 @@ def buat_html() -> str:
 
 <div class="sig-grid">
   <div class="sig-col">
+    Surabaya, 23 Desember 2026
     <div class="sig-line"></div>
-    <b>Ega Laksono Putra</b><br>Kelas 5A &mdash; Departemen Teknik Instrumentasi
+    <b>Ega Laksono Putra</b><br>NRP 2042241075
   </div>
   <div class="sig-col">
+    Surabaya, 23 Desember 2026
     <div class="sig-line"></div>
-    <b>Irsyad Wiratama</b><br>Kelas 5A &mdash; Departemen Teknik Instrumentasi
+    <b>Irsyad Wiratama</b><br>NRP 2042241094
   </div>
   <div class="sig-col">
+    Surabaya, 23 Desember 2026
     <div class="sig-line"></div>
-    <b>Gigan Alfiandi Arka</b><br>Kelas 5A &mdash; Departemen Teknik Instrumentasi
+    <b>Gigan Alfiandi Arka</b><br>NRP 2042241129
   </div>
 </div>
 

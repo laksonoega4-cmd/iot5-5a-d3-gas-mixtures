@@ -10,9 +10,9 @@
 ## 1. Identitas Kelompok & Pembagian Kerja (Butir Wajib 1)
 
 - **Kelas 5A (Sisi Edge — Dataset, Python TinyML, Embedded Rust ESP32-S3, Klien MQTT & OTA):**
-  1. **Ega Laksono Putra** — `[Lengkapi NRP & pembagian kerja aktual sebelum penyerahan akhir]`
-  2. **Irsyad Wiratama** — `[Lengkapi NRP & pembagian kerja aktual sebelum penyerahan akhir]`
-  3. **Gigan Alfiandi Arka** — `[Lengkapi NRP & pembagian kerja aktual sebelum penyerahan akhir]`
+  1. **Ega Laksono Putra (2042241075)** — pengembangan *firmware* Embedded Rust ESP32-S3, integrasi Wi-Fi/MQTT/OTA *dual-slot*, dan pengujian papan fisik.
+  2. **Irsyad Wiratama (2042241094)** — kurasi & audit dataset D3, pra-pemrosesan 96 fitur, pelatihan & evaluasi model TinyML Python, serta kuantisasi `int8`.
+  3. **Gigan Alfiandi Arka (2042241129)** — penyusunan kontrak MQTT/OTA v1.0, dokumentasi teknis (`README.md`, grafik, & laporan LaTeX/PDF), serta verifikasi pengujian integrasi 5A–5C.
 - **Pasangan Integrasi Kelas 5C (Sisi Platform Cloud — Broker MQTT, Ingestion, Basis Data, Dasbor, Server OTA, Laporan PDF):**
   1. **Adrianta Fajar Surapramana**
   2. **M Farel Alberto Firest**
@@ -128,7 +128,6 @@ Dataset mentah (`> 1,5 GB` setelah diekstrak) sengaja tidak dimasukkan ke GitHub
 | 1 | Uji fisik rollback OTA gagal uji mandiri (`T-OTA-04`) dan gagal *boot*/*watchdog* (`T-OTA-05`) | **TERBUKA** | Lulus unit test host; citra `selftestfail` & `failtest` siap didorong untuk perekaman log `ROLLED_BACK` di papan |
 | 2 | Bukti log khusus LWT putus paksa (`T-MQTT-03`), log pra-SNTP (`T-MQTT-05`), sesi kontinu >= 30 menit (`T-MQTT-06`), dan berita acara `I1–I6` bertanda tangan 5C | **TERBUKA** | Simpan tangkapan log broker/dasbor 5C dan tanda tangani `kontrak/berita_acara_integrasi_template.md` |
 | 3 | Akuisisi larik sensor gas fisik (*mode live* — `T-LIV-01`, `hasil/live_rekaman.csv`, `dok/skema_pengkondisian.pdf`) | **TERBUKA** | Hubungkan larik sensor + ADS1115 I2C ke ESP32-S3, catat waktu pemanasan, garis dasar, dan hanyutan |
-| 4 | NRP & rincian pembagian kerja per anggota di Bagian 1 serta kompilasi ulang opsional `pdflatex`/`gnuplot` | **TERBUKA** | Lengkapi NRP ketiga anggota Kelas 5A di `README.md` dan `dok/laporan.tex` |
 
 ---
 
